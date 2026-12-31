@@ -2,6 +2,7 @@
 //! formats and static SVG, or the blocks of a KTX2 file, one route for sprites
 //! and mesh materials alike.
 use super::R;
+use crate::staging::{Piece, fill, texture};
 
 /// An image ready to upload.
 pub(super) struct Pixels {
@@ -16,6 +17,26 @@ impl Pixels {
     pub(super) fn rgba(size: (u32, u32), data: Vec<u8>) -> Self {
         Self { size, format: wgpu::TextureFormat::Rgba8UnormSrgb, data, bottom_row_first: false }
     }
+
+    /// The texture of these pixels, sampled as sRGB. On any thread.
+    pub(super) fn texture(&self, device: &wgpu::Device, queue: &wgpu::Queue, label: &str) -> PixelTexture {
+        let (width, height) = self.size;
+        // RGBA is a format of 1x1 blocks of 4 bytes.
+        let block = self.format.block_dimensions().0;
+        let block_bytes = self.format.block_copy_size(None).expect("a colour format");
+        let texture = texture(device, label, self.format, [width, height], 1);
+        fill(device, queue, &texture, &[Piece {
+            level: 0, origin: [0; 2], size: [width, height],
+            row_bytes: width.div_ceil(block) * block_bytes, rows: height.div_ceil(block), data: &self.data,
+        }]);
+        PixelTexture { texture, bottom_row_first: self.bottom_row_first }
+    }
+}
+
+/// An image the GPU has.
+pub(super) struct PixelTexture {
+    pub(super) texture: wgpu::Texture,
+    pub(super) bottom_row_first: bool,
 }
 
 /// An image's size, the bytes it takes on this GPU, and its pixels unless those

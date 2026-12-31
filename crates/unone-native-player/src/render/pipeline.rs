@@ -162,7 +162,7 @@ pub(super) fn declares_post(package: &crate::Package) -> bool {
         #[serde(default)]
         render_pipeline: Option<unone_engine::RenderPipeline>,
     }
-    let project = package.get("content/project.json").ok().and_then(|bytes| serde_json::from_slice::<Project>(bytes).ok());
+    let project = package.get("content/project.json").ok().and_then(|bytes| serde_json::from_slice::<Project>(&bytes).ok());
     project.and_then(|project| project.config.render_pipeline).is_some_and(|mut pipeline| {
         pipeline.passes.iter_mut().for_each(|pass| pass.enabled = true);
         let frame = PipelineFrame::from_snapshot(&pipeline);

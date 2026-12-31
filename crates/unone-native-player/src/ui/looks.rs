@@ -17,6 +17,25 @@ pub(super) struct Live<'a> {
     whole: bool,
 }
 
+impl Live<'_> {
+    /// Where the leaf's corner lies in its window.
+    pub(super) fn inset(&self) -> [f64; 2] {
+        [self.corner[0] - f64::from(self.origin[0]), self.corner[1] - f64::from(self.origin[1])]
+    }
+
+    /// The pixel a window goes to in which the leaf's corner lies at `inset`.
+    pub(super) fn pixel(&self, inset: [f64; 2]) -> [f64; 2] {
+        [(self.corner[0] - inset[0]).round(), (self.corner[1] - inset[1]).round()]
+    }
+}
+
+/// A leaf the GPU has no picture of, how it looks, and how strongly it shows.
+pub(super) struct Tiled<'a> {
+    pub(super) leaf: Live<'a>,
+    pub(super) look: Look,
+    pub(super) strength: f64,
+}
+
 /// The leaves that cover pixels, in leaf order, with their windows in the surface.
 pub(super) fn live_leaves(leaves: Vec<&UiNode>, [width, height]: [u32; 2]) -> Vec<Live<'_>> {
     let (fw, fh) = (f64::from(width), f64::from(height));
@@ -46,7 +65,7 @@ pub(super) fn live_leaves(leaves: Vec<&UiNode>, [width, height]: [u32; 2]) -> Ve
 
 /// What a leaf's pixels depend on: the leaf at full strength, without its place when it lies wholly on the surface, and
 /// the surface's size.
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(super) struct Look {
     node: UiNode,
     surface: [u32; 2],
@@ -75,11 +94,16 @@ impl Look {
     }
 }
 
-/// Whether a leaf is words with nothing behind or around them.
-pub(super) fn stands_alone(node: &UiNode) -> bool {
+/// Whether a leaf is words, and at most their shadow, with no box behind or around them.
+pub(super) fn bare_words(node: &UiNode) -> bool {
     matches!(node, UiNode::Text { .. } | UiNode::Button { .. }) && node.style().is_some_and(|style| {
-        style.text_shadow.is_none() && style.background.is_none_or(|colour| colour[3] == 0.) && style.border_width.is_none_or(|width| width == 0.)
+        style.background.is_none_or(|colour| colour[3] == 0.) && style.border_width.is_none_or(|width| width == 0.)
     })
+}
+
+/// Whether a leaf is words with nothing behind or around them.
+fn stands_alone(node: &UiNode) -> bool {
+    bare_words(node) && node.style().is_some_and(|style| style.text_shadow.is_none())
 }
 
 /// `node` as it looks when it does not fade, and how strongly it shows. Words that stand alone fade with their colour

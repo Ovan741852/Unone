@@ -76,7 +76,7 @@ impl Meshes {
     }
 
     fn load_mesh(&mut self, gpu: &Gpu, asset: &serde_json::Value, index: &HashMap<&str, &serde_json::Value>, package: &Package, textures: &mut Textures) -> R<()> {
-        let value: serde_json::Value = serde_json::from_slice(package.get(&format!(
+        let value: serde_json::Value = serde_json::from_slice(&package.get(&format!(
             "content/{}",
             asset["source"].as_str().ok_or("ASSET_SOURCE_MISSING")?
         ))?)

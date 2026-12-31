@@ -79,6 +79,9 @@ fn a_replay_gets_on_demand_data_as_recorded_or_live_when_asked() {
         let settings = Settings { input_sequence: Some(inputs.clone()), live_resources, headless: true, fixed_tick: true, frames: 3, ..Default::default() };
         let mut app = App::new(package, settings, None, Instant::now(), save::Store::desktop()).unwrap();
         for _ in 0..3 { app.advance_tick().unwrap(); }
+        let begun = Instant::now();
+        // Live, the file is read beside the ticks.
+        while live_resources && app.snapshot().observations["state"] != state && begun.elapsed().as_secs() < 10 { app.advance_tick().unwrap(); }
         assert_eq!(app.snapshot().observations["state"], state);
         assert_eq!(app.game.replay_report().unwrap()["live_resources"], live_resources);
     }

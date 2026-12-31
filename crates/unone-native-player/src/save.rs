@@ -1,8 +1,11 @@
 //! Durable storage for the opaque `api.save` payload. The game owns its schema,
 //! versioning and migration; this host adapter only restores and persists JSON.
 use serde_json::{Value, json, value::RawValue};
-use std::{fs, io::Write, path::{Path, PathBuf}, rc::Rc};
+use std::{fs, path::{Path, PathBuf}, rc::Rc};
 use unone_engine::{EngineRuntime, HostProject};
+
+mod writer;
+use writer::Writer;
 
 pub(crate) const CONTRACT: &str = "unone.native-save.v1";
 
@@ -14,7 +17,8 @@ pub(crate) fn declaration() -> Value {
         "other_desktop":"$XDG_DATA_HOME (or ~/.local/share)/Unone/<project name>/save.json",
         "project_name_encoding":"%XX UTF-8 bytes for % < > : \" / \\ | ? *, controls, a trailing dot/space and the first letter of a device name",
         "restore":"before_game_start", "persist":"after_game_start_and_each_successful_tick_when_the_encoding_changes",
-        "write":"synced_sibling_temp_file_then_rename",
+        "write":"synced_sibling_temp_file_then_rename_on_a_thread_of_its_own_newest_only",
+        "write_failure":"NATIVE_SAVE_WRITE_FAILED fails the tick after it",
         "disabled_by":["--input-sequence","--headless","--frames N>0","--seconds S>0",
             "--freeze-simulation","--prewarm-ticks N>0","--capture-dir","systems.save=false"],
         "explicit_path":"--save also enables headless and bounded runs; with --input-sequence the run starts from the file and never writes it",
@@ -86,11 +90,13 @@ fn directory_name(name: &str) -> Result<String, String> {
 /// One run's save adapter. A disabled adapter never touches the filesystem.
 pub(crate) struct SaveFile {
     path: Option<PathBuf>,
+    /// Made with the first change of the save.
+    writer: Option<Writer>,
     /// Path origin when enabled, otherwise the reason persistence is off.
     source: &'static str,
     restored: Option<Value>,
     restored_bytes: Option<usize>,
-    /// Encoding known to be on disk; an absent file is equivalent to `null`.
+    /// Encoding on disk or given to be written; an absent file is equivalent to `null`.
     disk: Rc<RawValue>,
     /// Last runtime encoding compared with `disk`. Unchanged ticks reuse the
     /// runtime's cached encoding, so they cost one pointer comparison.
@@ -100,7 +106,7 @@ pub(crate) struct SaveFile {
 
 impl SaveFile {
     fn disabled(reason: &'static str) -> Self {
-        Self { path: None, source: reason, restored: None, restored_bytes: None,
+        Self { path: None, writer: None, source: reason, restored: None, restored_bytes: None,
             disk: raw("null".into()), seen: None, writes: 0 }
     }
 
@@ -140,16 +146,17 @@ impl SaveFile {
             }
             None => (None, None, raw("null".into())),
         };
-        Ok(Self { path: Some(path), source, restored, restored_bytes, disk, seen: None, writes: 0 })
+        Ok(Self { path: Some(path), writer: None, source, restored, restored_bytes, disk, seen: None, writes: 0 })
     }
 
     pub(crate) fn take_restored(&mut self) -> Option<Value> {
         self.restored.take()
     }
 
-    /// Write only when the committed encoding differs from the file.
+    /// Has the save written when its encoding is another than before.
     pub(crate) fn persist(&mut self, runtime: &EngineRuntime) -> Result<(), String> {
         let Some(path) = &self.path else { return Ok(()) };
+        if let Some(writer) = &self.writer { writer.failure()?; }
         let current = runtime.serialized_save_payload();
         let unchanged = match (&current, &self.seen) {
             (Some(a), Some(b)) => Rc::ptr_eq(a, b),
@@ -159,7 +166,7 @@ impl SaveFile {
         if unchanged { return Ok(()); }
         let next = current.clone().unwrap_or_else(|| raw("null".into()));
         if next.get() != self.disk.get() {
-            write_atomic(path, next.get())?;
+            self.writer.get_or_insert_with(|| Writer::new(path.clone())).write(next.get())?;
             self.disk = next;
             self.writes += 1;
         }
@@ -167,12 +174,14 @@ impl SaveFile {
         Ok(())
     }
 
+    /// Told once the last change is on disk.
     pub(crate) fn report(&self) -> Value {
+        let failure = self.writer.as_ref().and_then(|writer| writer.settle().err());
         match &self.path {
             Some(path) => json!({"contract":CONTRACT, "enabled":true, "path":path.display().to_string(),
                 "source":self.source, "restored":self.restored_bytes.is_some(),
                 "restored_bytes":self.restored_bytes, "writes":self.writes,
-                "last_write_bytes":(self.writes > 0).then(|| self.disk.get().len())}),
+                "last_write_bytes":(self.writes > 0).then(|| self.disk.get().len()), "write_failure":failure}),
             None => json!({"contract":CONTRACT, "enabled":false, "path":null, "disabled_reason":self.source,
                 "restored":self.restored_bytes.is_some()}),
         }
@@ -199,20 +208,6 @@ fn read(path: &Path) -> Result<Option<(Value, usize)>, String> {
 
 /// Replace the file with a fully synced sibling, so an interrupted write leaves
 /// the previous or the new save and never a torn one.
-fn write_atomic(path: &Path, text: &str) -> Result<(), String> {
-    let fail = |error: std::io::Error| format!("NATIVE_SAVE_WRITE_FAILED: {}: {error}", path.display());
-    if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
-        fs::create_dir_all(dir).map_err(fail)?;
-    }
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(".tmp");
-    let temp = path.with_file_name(name);
-    let mut file = fs::File::create(&temp).map_err(fail)?;
-    file.write_all(text.as_bytes()).and_then(|()| file.sync_all()).map_err(fail)?;
-    drop(file);
-    fs::rename(&temp, path).map_err(fail)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

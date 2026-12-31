@@ -69,13 +69,15 @@ pub(crate) struct Telemetry {
     /// The simulation frame measuring started on.
     first_frame: Option<u64>,
     measured_ms: f64,
+    /// The whole GPU time of the last frame that told it.
+    gpu_ms: Option<f64>,
     samples: Samples,
 }
 
 impl Telemetry {
     /// A run that began at `boot`.
     pub(crate) fn new(boot: Instant, warmup: u64) -> Self {
-        Self { boot, boot_ms: 0., drawn: 0, warmup, first_frame: None, measured_ms: 0., samples: Default::default() }
+        Self { boot, boot_ms: 0., drawn: 0, warmup, first_frame: None, measured_ms: 0., gpu_ms: None, samples: Default::default() }
     }
 
     /// The game can be played from now on.
@@ -89,6 +91,10 @@ impl Telemetry {
 
     pub(crate) fn drawn(&self) -> u64 {
         self.drawn
+    }
+
+    pub(crate) fn gpu_ms(&self) -> Option<f64> {
+        self.gpu_ms
     }
 
     pub(crate) fn has_gpu_times(&self) -> bool {
@@ -122,6 +128,7 @@ impl Telemetry {
             self.samples.renderer_phases.entry(phase).or_default().push(took);
         }
         for frame in renderer.gpu_times() {
+            self.gpu_ms = frame.get("frame").copied();
             for (pass, took) in frame {
                 self.samples.gpu_passes.entry(pass).or_default().push(took);
             }

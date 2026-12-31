@@ -1,6 +1,6 @@
 //! On-demand data at the host boundary: what a tick receives and what the game asks for.
 use super::EngineRuntime;
-use crate::{DataAssetReceipt, data_assets::deferred::Tick, diagnostics::Diagnostic};
+use crate::{DataAssetReceipt, DataFile, data_assets::deferred::Tick, diagnostics::Diagnostic};
 
 /// On-demand data as the host that reads it sees it.
 pub struct DataHost<'a>(pub(super) &'a EngineRuntime);
@@ -12,7 +12,8 @@ impl DataHost<'_> {
     }
     /// Bind the native host's verified content reader. It receives a declared,
     /// content-relative source only when that asset has an active request.
-    pub fn set_reader(&self, read: impl FnMut(&str) -> Result<Vec<u8>, String> + 'static) {
+    /// `FILE_ARRIVING` says that the file is still on its way: it is asked for again in the next tick.
+    pub fn set_reader(&self, read: impl FnMut(&str) -> Result<DataFile, String> + 'static) {
         self.0.cells.data_assets.borrow_mut().set_reader(read);
     }
     pub fn last_receipts(&self) -> Option<Vec<DataAssetReceipt>> {

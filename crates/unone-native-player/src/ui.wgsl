@@ -14,8 +14,8 @@ struct V { @builtin(position) position:vec4<f32>, @location(0) uv:vec2<f32>, @lo
  o.uv=mix(in.window.xy,in.window.zw,corner);o.limits=in.limits;o.box=in.box;o.params=in.params;o.tint=in.tint;return o;
 }
 fn linear(c:vec3<f32>)->vec3<f32>{return select(pow((c+.055)/1.055,vec3(2.4)),c/12.92,c<=vec3(.04045));}
-// params: corner radius in pixels, opacity, 1 for a picture or 2 for a coloured box, whose fill is tint and whose
-// border is limits (colour) and params.w (pixels).
+// params: corner radius in pixels, opacity, then what is drawn: 1 a picture; 2 a coloured box, whose fill is tint and
+// whose border is limits (colour) and params.w (pixels); 3 a letter, whose picture says how much of a pixel it covers.
 @fragment fn fs(v:V)->@location(0) vec4<f32>{
  let picked=textureSampleBias(picture,filtering,select(v.uv,clamp(v.uv,v.limits.xy,v.limits.zw),v.params.z>.5&&v.params.z<1.5),-.5);
  if(v.params.z<.5){return vec4(picked.rgb,picked.a*v.params.y);}
@@ -23,6 +23,7 @@ fn linear(c:vec3<f32>)->vec3<f32>{return select(pow((c+.055)/1.055,vec3(2.4)),c/
  let q=abs(v.position.xy-v.box.xy-half)-half+v.params.x;
  let outside=length(max(q,vec2(0.)))+min(max(q.x,q.y),0.)-v.params.x;
  let mask=v.params.y*clamp(.5-outside,0.,1.);
+ if(v.params.z>2.5){return vec4(linear(v.tint.rgb),v.tint.a*picked.r*mask);}
  if(v.params.z>1.5){
   let edge=v.limits.a*clamp(outside+v.params.w+.5,0.,1.)*step(.001,v.params.w);
   let under=v.tint.a*(1.-edge);let a=edge+under;

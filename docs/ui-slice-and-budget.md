@@ -109,7 +109,8 @@ end
 Canvas report 提供最後一次實際重繪的 `cpu_render_ms`、`render_regions`、
 `decoded_rgba_bytes_estimate`（不含瀏覽器／GPU 副本）。`gpu_render_ms=null` 表示未量測，
 不會以零冒充。Native 沿用既有 `raster_ms`／`upload_bytes`。
-Native 目前仍是 CPU raster → GPU 合成，大量逐幀變動 UI 不能宣稱 60 FPS。
+Native 的字放在 GPU 的字母圖集，圖片在旁邊的執行緒解碼；只有字後面有底框的節點、表情符號和 SVG 還是 CPU 畫好再上傳，
+這類節點不要逐幀改變。見 [profiling](profiling.md#what-the-native-player-does-beside-the-frames)。
 
 ## Retained image artwork
 

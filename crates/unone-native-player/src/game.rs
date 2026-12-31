@@ -7,7 +7,7 @@ use unone_engine::{DisplayConfig, EngineRuntime, ErrorPolicy, InputFrame, WorldS
 
 use crate::{
     R, Settings,
-    package::{LoadedPackage, Package, start_runtime},
+    package::{DataFiles, LoadedPackage, Package, start_runtime},
     recovery,
     render::Renderer,
     replay::{self, InputSequence},
@@ -20,6 +20,10 @@ pub(crate) struct Game {
     package: Arc<Package>,
     rules: Rules,
     snapshot: WorldSnapshot,
+    /// The scripts' memory after the last tick.
+    heap: usize,
+    /// See `Ticked::worked`.
+    rules_worked: Option<Duration>,
     display: Option<DisplayConfig>,
     replay: Option<InputSequence>,
     /// The policy this run sent to the runtime (None is strict) and why.
@@ -30,7 +34,7 @@ pub(crate) struct Game {
 impl Game {
     /// Starts the package's game. `settings` learns the seed and the window size it starts with.
     pub(crate) fn start(loaded: LoadedPackage, presentation: &Value, settings: &mut Settings, store: Store) -> R<Self> {
-        let LoadedPackage(package, lazy) = loaded;
+        let LoadedPackage(package, on_demand) = loaded;
         let package = Arc::new(package);
         let seed = resolve_seed(settings);
         settings.seed = Some(seed);
@@ -58,19 +62,15 @@ impl Game {
             project.restored_save = save.take_restored();
             let data = files.data_assets(&project)?;
             let mut runtime = start_runtime(project, seed, Some(settings.window_size()), data)?;
-            if let Some(mut read) = lazy {
-                runtime.data_assets().set_reader(move |source| match files.get(&format!("content/{source}")) {
-                    Ok(bytes) => Ok(bytes.to_vec()),
-                    Err(_) => read(source),
-                });
-            }
+            let mut on_demand = DataFiles::new(files, on_demand, !settings.goes_on_beside());
+            runtime.data_assets().set_reader(move |source| on_demand.read(source));
             attach_spatial_backend(&mut runtime, &spatial_backend)?;
             let snapshot = prewarm(&mut runtime, settings.prewarm_ticks)?;
             // Game.start may already have replaced the restored payload.
             save.persist(&runtime)?;
             Ok((Kernel { runtime, save }, snapshot))
         })?;
-        Ok(Self { package, rules, snapshot, display, replay, error_policy, recovery: Default::default() })
+        Ok(Self { package, rules, snapshot, heap: 0, rules_worked: None, display, replay, error_policy, recovery: Default::default() })
     }
 
     pub(crate) fn package(&self) -> &Arc<Package> {
@@ -80,6 +80,20 @@ impl Game {
     /// What the last tick published; one still under way comes with `settle`.
     pub(crate) fn snapshot(&self) -> &WorldSnapshot {
         &self.snapshot
+    }
+
+    /// Every object the scripts hold (`EngineRuntime::heap_dump`).
+    pub(crate) fn heap_dump(&self) -> Option<String> {
+        self.rules.ask(|kernel| kernel.runtime.heap_dump())
+    }
+
+    /// See `Ticked::worked`.
+    pub(crate) fn rules_worked(&self) -> Option<Duration> {
+        self.rules_worked
+    }
+
+    pub(crate) fn heap(&self) -> usize {
+        self.heap
     }
 
     pub(crate) fn display(&self) -> Option<DisplayConfig> {
@@ -122,8 +136,8 @@ impl Game {
     /// Waits for the tick under way and shows what it published. Says how long it ran; None without one.
     pub(crate) fn settle(&mut self, mut renderer: Option<&mut Renderer>) -> R<Option<Duration>> {
         let Some(ticked) = self.rules.take() else { return Ok(None) };
-        let Ticked { snapshot, took } = ticked?;
-        self.snapshot = snapshot;
+        let Ticked { snapshot, took, worked, heap } = ticked?;
+        (self.snapshot, self.heap, self.rules_worked) = (snapshot, heap, worked);
         if self.snapshot.recovered_errors.is_some() && let Some(renderer) = &mut renderer {
             renderer.asset_groups().resend();
         }

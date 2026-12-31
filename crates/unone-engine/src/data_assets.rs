@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 
 pub(crate) mod deferred;
-pub use deferred::DataAssetReceipt;
+pub use deferred::{DataAssetReceipt, DataFile};
 
 /// How a host's reader starts its answer for a file that is still being downloaded: a request for it stays "loading".
 pub const FILE_ARRIVING: &str = "NATIVE_FILE_ARRIVING";
@@ -98,7 +98,7 @@ impl DataAssets {
     }
 
     /// Where a native host reads an asset the game asked for, by its declared source.
-    pub(crate) fn set_reader(&mut self, read: impl FnMut(&str) -> Result<Vec<u8>, String> + 'static) {
+    pub(crate) fn set_reader(&mut self, read: impl FnMut(&str) -> Result<DataFile, String> + 'static) {
         self.reader = deferred::DataReader(Some(Box::new(read)));
     }
 

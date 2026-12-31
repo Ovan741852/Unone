@@ -5,7 +5,6 @@ mod assets;
 mod batches;
 mod capture;
 mod clock;
-mod decode_ahead;
 mod effects2d;
 mod flat_particles;
 mod gpu;
@@ -16,6 +15,7 @@ mod pace;
 mod particle_overlay;
 mod pipeline;
 mod post;
+mod program_builder;
 mod program_store;
 mod programs;
 mod scene2d;
@@ -91,6 +91,8 @@ pub struct Renderer {
     gpu_times: Vec<BTreeMap<&'static str, f64>>,
     pace: Pace,
     drawn: u64,
+    /// Whether a player looks on (`play_live`).
+    live: bool,
 }
 
 impl Renderer {
@@ -138,6 +140,7 @@ impl Renderer {
             gpu_times: Vec::new(),
             pace: Pace::default(),
             drawn: 0,
+            live: false,
             gpu,
             targets,
             textures,
@@ -247,7 +250,12 @@ impl Renderer {
 
     /// Milliseconds of CPU time by phase of the last frame.
     pub fn cpu_phases(&self) -> impl Iterator<Item = (&'static str, f64)> {
-        std::iter::once(("ui_raster", self.ui.raster_ms())).chain(self.stats.phases())
+        [("ui_raster", self.ui.raster_ms()), ("programs", self.scene.waited_for_programs().0)].into_iter().chain(self.stats.phases())
+    }
+
+    /// The materials whose programs the last frame stood still for; the first few of many.
+    pub(crate) fn waited_for(&self) -> &[String] {
+        self.scene.waited_for_programs().1
     }
 
     /// The GPU times of the frames that came back since the last call (`--gpu-times`), by pass.
@@ -338,6 +346,9 @@ impl Renderer {
         self.clock.submitted(self.gpu.device(), self.gpu.queue());
         self.take_gpu_times();
         self.drawn += 1;
+        if self.live && self.drawn == 1 {
+            self.go_on_beside();
+        }
         self.residency.submitted(s,self.scene_visible());
         self.stats.ran(Phase::EncodeSubmit, started);
         let started = std::time::Instant::now();
@@ -379,6 +390,17 @@ impl Renderer {
 
     fn prepare_scene(&mut self, s: &WorldSnapshot, space: Space) -> R<()> {
         self.scene.prepare(&self.gpu, s, &mut self.textures, &self.residency, space, &mut self.stats)
+    }
+
+    /// Says that a player looks on: what is not ready once the game has begun comes a moment later instead of halting it.
+    pub(crate) fn play_live(&mut self) {
+        self.live = true;
+    }
+
+    fn go_on_beside(&mut self) {
+        self.textures.wait_for_pictures(false);
+        self.scene.wait_for_programs(false);
+        self.ui.whole_at_once(false);
     }
 
     pub(crate) fn leave_out_bad_pictures(&mut self, lenient: bool) {
@@ -552,7 +574,7 @@ fn presentation_flag(package: &Package, key: &str) -> bool {
     package
         .get("content/presentation.json")
         .ok()
-        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(bytes).ok())
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
         .and_then(|value| value.get(key).and_then(serde_json::Value::as_bool))
         .unwrap_or(false)
 }

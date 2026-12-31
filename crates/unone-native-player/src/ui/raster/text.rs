@@ -3,7 +3,7 @@ use unone_engine::{UiStyle, UiTextAlign, UiTextOverflow, UiTextWrap, UiVerticalA
 
 use super::{LeafBox, Rasterizer, svg_rgb};
 use crate::R;
-use crate::ui::text::{ellipsize, escape, measure_text, wrap_lines};
+use crate::ui::text::{Typeface, ellipsize, escape, wrap_lines};
 
 /// Where a text block of `block_height` starts in `rect`, and the x and
 /// text-anchor its lines use.
@@ -22,36 +22,56 @@ fn block_origin(style: &UiStyle, rect: [f64; 4], block_height: f64) -> (f64, f64
     (top, tx, anchor)
 }
 
+/// A styled text as it stands in its content box.
+pub(in crate::ui) struct Block {
+    pub(in crate::ui) lines: Vec<String>,
+    pub(in crate::ui) top: f64,
+    pub(in crate::ui) line_height: f64,
+    /// The x of every line, and which part of it is there.
+    x: f64,
+    anchor: &'static str,
+}
+
 impl Rasterizer {
-    /// A styled leaf's text: wrapped, ellipsized and aligned in the content
-    /// box, with an optional sharp shadow drawn first.
-    pub(super) fn styled_text_markup(&self, svg: &mut String, text: &str, style: &UiStyle, leaf: &LeafBox) -> R<()> {
-        let (rect, unit) = (leaf.content, leaf.unit);
+    /// Wraps, ellipsizes and aligns a styled text; None when there is nothing to show or no room.
+    pub(in crate::ui) fn block(&self, text: &str, style: &UiStyle, leaf: &LeafBox) -> R<Option<Block>> {
+        let [_, _, w, h] = leaf.content;
         if text.is_empty() {
-            return Ok(());
+            return Ok(None);
         }
         if self.fonts.is_empty() {
             return Err(
                 "UI_FONT_UNAVAILABLE: package a licensed font via presentation.ui.fonts".into(),
             );
         }
-        let [_, _, w, h] = rect;
         if w <= 0. || h <= 0. {
-            return Ok(());
+            return Ok(None);
         }
-        let family = style.font_family.as_deref().unwrap_or(self.fonts.family());
-        let size = style.font_size.unwrap_or(2.) * unit;
-        let weight = style.font_weight.unwrap_or(400);
-        let spacing = style.letter_spacing.unwrap_or(0.) * unit;
-        let line_height = size * style.line_height.unwrap_or(1.2);
-        let mut measure =
-            |value: &str| measure_text(self.fonts.options(), value, family, size, weight, spacing);
-        let mut lines = wrap_lines(text, w, style.wrap == Some(UiTextWrap::Word), &mut measure)?;
+        let face = self.typeface(style, leaf.unit);
+        let mut lines = wrap_lines(text, w, style.wrap == Some(UiTextWrap::Word), &mut |value: &str| self.widths.within(self.fonts.options(), value, face, w))?;
         if style.overflow == Some(UiTextOverflow::Ellipsis) {
-            ellipsize(&mut lines, w, &mut measure)?;
+            ellipsize(&mut lines, w, &mut |value: &str| self.widths.of(self.fonts.options(), value, face))?;
         }
-        let block_height = lines.len() as f64 * line_height;
-        let (top, tx, anchor) = block_origin(style, rect, block_height);
+        let line_height = face.size * style.line_height.unwrap_or(1.2);
+        let (top, x, anchor) = block_origin(style, leaf.content, lines.len() as f64 * line_height);
+        Ok(Some(Block { lines, top, line_height, x, anchor }))
+    }
+
+    fn typeface<'a>(&'a self, style: &'a UiStyle, unit: f64) -> Typeface<'a> {
+        Typeface {
+            family: style.font_family.as_deref().unwrap_or(self.fonts.family()),
+            size: style.font_size.unwrap_or(2.) * unit,
+            weight: style.font_weight.unwrap_or(400),
+            spacing: style.letter_spacing.unwrap_or(0.) * unit,
+        }
+    }
+
+    /// A styled leaf's text: wrapped, ellipsized and aligned in the content
+    /// box, with an optional sharp shadow drawn first.
+    pub(super) fn styled_text_markup(&self, svg: &mut String, text: &str, style: &UiStyle, leaf: &LeafBox) -> R<()> {
+        let unit = leaf.unit;
+        let Some(Block { lines, top, line_height, x: tx, anchor }) = self.block(text, style, leaf)? else { return Ok(()) };
+        let Typeface { family, size, weight, spacing } = self.typeface(style, unit);
         let color = style.color.unwrap_or([1., 1., 1., 1.]);
         // A sharp shadow is the same glyph layout drawn first, offset and in the
         // shadow color. It shares the content clip; Web clips each pass to its

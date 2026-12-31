@@ -11,7 +11,7 @@ use std::{
 
 use unone_engine::{EngineRuntime, InputFrame, WorldSnapshot};
 
-use crate::{R, save::SaveFile};
+use crate::{R, beside::keep_up_with_the_display, save::SaveFile, thread_time::thread_time};
 
 /// Scripts may need the stack a main thread has.
 const STACK: usize = 8 << 20;
@@ -26,6 +26,10 @@ pub(crate) struct Kernel {
 pub(crate) struct Ticked {
     pub(crate) snapshot: WorldSnapshot,
     pub(crate) took: Duration,
+    /// What of that the processor worked for it.
+    pub(crate) worked: Option<Duration>,
+    /// What the scripts hold after it, garbage not yet collected included.
+    pub(crate) heap: usize,
 }
 
 /// What a tick needs besides the game.
@@ -111,28 +115,16 @@ impl Drop for Rules {
 }
 
 fn tick(kernel: &mut Kernel, turn: &Turn) -> R<Ticked> {
-    let begun = Instant::now();
+    let (begun, worked) = (Instant::now(), thread_time());
     unone_engine::set_host_presenting(turn.presenting);
     let snapshot = kernel.runtime.tick_with_input(&turn.input).map_err(|error| error.explanation)?;
     if turn.keeps_save {
         kernel.save.persist(&kernel.runtime)?;
     }
-    Ok(Ticked { snapshot, took: begun.elapsed() })
+    Ok(Ticked { snapshot, took: begun.elapsed(), worked: thread_time().zip(worked).map(|(now, then)| now - then), heap: kernel.runtime.luau_heap_bytes() })
 }
 
 /// The thread is gone, so it panicked, and said why.
 fn lost() -> ! {
     panic!("NATIVE_RULES_THREAD_LOST: the game's thread ended")
-}
-
-/// Apple's systems give a thread nobody vouched for a slow core. The display waits for this one.
-fn keep_up_with_the_display() {
-    #[cfg(target_vendor = "apple")]
-    unsafe {
-        unsafe extern "C" {
-            fn pthread_set_qos_class_self_np(class: u32, relative_priority: i32) -> i32;
-        }
-        const USER_INTERACTIVE: u32 = 0x21;
-        pthread_set_qos_class_self_np(USER_INTERACTIVE, 0);
-    }
 }

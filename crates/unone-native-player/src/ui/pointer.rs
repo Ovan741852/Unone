@@ -3,10 +3,10 @@ use unone_engine::{CursorFilter, UiCursor, UiRect};
 
 use super::{
     catalog::Catalog,
-    pictures::{Pictures, window},
+    pictures::{Gpu, Pictures, window},
     quads::{INSTANCE_BYTES, Instance},
 };
-use crate::R;
+use crate::{R, beside::Allowance};
 
 /// What stands where the mouse is.
 #[derive(Default, PartialEq)]
@@ -29,8 +29,7 @@ pub(super) struct Pointer {
 
 /// The GPU, and what the pictures of a UI are bound with.
 pub(super) struct Canvas<'a> {
-    pub device: &'a wgpu::Device,
-    pub queue: &'a wgpu::Queue,
+    pub gpu: Gpu<'a>,
     pub layout: &'a wgpu::BindGroupLayout,
     pub size: [u32; 2],
 }
@@ -66,10 +65,10 @@ impl Pointer {
         self.shown = if hidden { Shown::Nothing } else { Shown::System };
     }
 
-    /// Puts the picture's hotspot at `at`. `read` is what came of reading its file.
-    pub(super) fn aim(&mut self, canvas: &Canvas, catalog: &Catalog, read: R<()>, cursor: &UiCursor, at: [f64; 2]) -> R<()> {
+    /// Puts the picture's hotspot at `at`. `read` is what came of reading its file: false while it is being read.
+    pub(super) fn aim(&mut self, canvas: &Canvas, catalog: &Catalog, read: R<bool>, cursor: &UiCursor, at: [f64; 2]) -> R<()> {
         self.shown = Shown::System;
-        match read.and_then(|()| self.upload(canvas, catalog, cursor, at)) {
+        match read.and_then(|here| if here { self.upload(canvas, catalog, cursor, at) } else { Ok(Shown::System) }) {
             Ok(shown) => self.shown = shown,
             Err(error) if self.refused.as_ref() == Some(&error) => {}
             Err(error) => {
@@ -82,18 +81,19 @@ impl Pointer {
 
     fn upload(&mut self, canvas: &Canvas, catalog: &Catalog, cursor: &UiCursor, at: [f64; 2]) -> R<Shown> {
         let UiCursor::Image { asset, filter, .. } = cursor else { return Ok(Shown::System) };
-        let (Some((width, height)), Some(uri)) = (catalog.size(asset), catalog.uri(asset)) else {
+        let Some((width, height)) = catalog.size(asset) else {
             return match catalog.on_its_way(asset) {
                 true => Ok(Shown::System),
                 false => Err(format!("UI_IMAGE_UNAVAILABLE: {asset}; a cursor needs a declared PNG, JPEG, WebP or KTX2 picture")),
             };
         };
-        if uri.starts_with("data:image/svg") {
+        if catalog.is_svg(asset) {
             return Err(format!("UI_IMAGE_UNAVAILABLE: {asset} is an SVG; a cursor needs a PNG, JPEG, WebP or KTX2 picture"));
         }
         let instance = instance(cursor, [width, height], at, canvas.size)?;
-        self.pictures_mut(*filter).load(canvas.device, canvas.queue, canvas.layout, catalog, &[asset])?;
-        canvas.queue.write_buffer(&self.instance, 0, bytemuck::bytes_of(&instance));
+        // It is small, and there is nothing else to show meanwhile: it is made in the frame that brings it.
+        self.pictures_mut(*filter).load(canvas.gpu, canvas.layout, catalog, &[asset], &mut Allowance::endless())?;
+        canvas.gpu.1.write_buffer(&self.instance, 0, bytemuck::bytes_of(&instance));
         Ok(Shown::Picture(asset.clone(), *filter))
     }
 

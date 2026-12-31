@@ -1,16 +1,20 @@
 //! Host-owned UI raster surface and input routing; no game-specific actions.
+mod by_line;
 mod catalog;
 mod fonts;
 mod input;
 mod kept_batches;
+mod letters;
 mod looks;
 mod pictures;
 mod pointer;
 mod quads;
 mod raster;
+mod shelves;
 mod surface;
 mod svg;
 mod text;
+mod tiles;
 
 use crate::R;
 use unone_engine::{UiNode, UiTree};
@@ -18,7 +22,6 @@ use unone_engine::{UiNode, UiTree};
 pub(crate) use svg::{parse_static_svg, validate_svg};
 pub use input::PointerRouter;
 pub use surface::Surface;
-pub(crate) use surface::share;
 pub(crate) use text::{escape, measure_text, wrap_lines};
 
 fn leaves(tree: &UiTree) -> Vec<&UiNode> {
@@ -65,7 +68,7 @@ mod tests {
     use std::collections::BTreeMap;
     use unicode_segmentation::UnicodeSegmentation;
 
-    fn empty_package(presentation: serde_json::Value) -> Package {
+    pub(super) fn empty_package(presentation: serde_json::Value) -> Package {
         Package {
             on_demand: None,
             digest: String::new(),
@@ -80,7 +83,7 @@ mod tests {
     }
 
     /// A rasterizer over the installed fonts, or none on a host without fonts.
-    fn installed_font_raster() -> Option<Rasterizer> {
+    pub(super) fn installed_font_raster() -> Option<Rasterizer> {
         let raster = Rasterizer::new(&empty_package(serde_json::json!({}))).unwrap();
         let found = !raster.fonts().is_empty();
         if !found {
@@ -115,19 +118,24 @@ mod tests {
     fn words_look_the_same_whether_or_not_they_need_cutting() {
         let Some(raster) = installed_font_raster() else { return };
         let mut cut = 0;
-        for (size, padding) in [(20, 0), (20, 4), (70, 0), (20, 13)] {
-            let tree = UiTree::from_json(serde_json::json!({"kind": "screen", "id": "s", "node": "s", "children": [
+        for (size, padding, shadow) in [(20, 0, false), (20, 4, false), (70, 0, false), (20, 13, false), (20, 4, true), (70, 0, true)] {
+            let mut tree = UiTree::from_json(serde_json::json!({"kind": "screen", "id": "s", "node": "s", "children": [
                 {"kind": "text", "id": "w", "text": "gH 12", "rect": {"x": 10.3, "y": 30.2, "width": 80, "height": 40},
                     "style": {"font_size": size, "color": [1, 0.8, 0.3, 0.4], "padding": {"left": padding, "right": padding, "top": padding, "bottom": padding}}}]})).unwrap();
+            if shadow {
+                let style = tree.children[0].style_mut().unwrap();
+                style.text_shadow = serde_json::from_value(serde_json::json!({"offset_x": 0.3, "offset_y": 0.5, "color": [0, 0, 0, 1]})).unwrap();
+                style.color = Some([1., 0.8, 0.3, 1.]);
+            }
             let node = &tree.children[0];
             let (whole, _) = looks::at_full_strength(node);
             let expected = raster.rasterize(&raster.node_markup(0, &whole, 300, 150).unwrap(), [30, 44], [241, 61]).unwrap();
             let pixels = raster.leaf(0, node, [300, 150], [30, 44], [241, 61]).unwrap();
-            assert!(pixels.iter().zip(&expected).all(|(a, b)| a.abs_diff(*b) <= 1), "{size} {padding}");
+            assert!(pixels.iter().zip(&expected).all(|(a, b)| a.abs_diff(*b) <= 1), "{size} {padding} {shadow}");
             assert!(pixels.chunks_exact(4).any(|pixel| pixel[3] == 255));
             cut += usize::from(pixels.chunks_exact(4).take(241).any(|pixel| pixel[3] > 0));
         }
-        assert_eq!(cut, 1, "the largest reach their edge");
+        assert_eq!(cut, 2, "the largest reach their edge");
     }
     #[test]
     fn empty_text_input_draws_its_placeholder_at_half_opacity() {
@@ -273,7 +281,7 @@ mod tests {
     fn paragraph_breaks_preserve_graphemes_and_cjk_word_boundaries() {
         let mut measure = |text: &str| Ok(text.graphemes(true).count() as f64);
         assert_eq!(
-            fit_prefix("e\u{301}👩‍🚀Z", 2., &mut measure).unwrap(),
+            fit_prefix("e\u{301}👩‍🚀Z", 2., 1, &mut measure).unwrap().0,
             "e\u{301}👩‍🚀".len(),
             "never split grapheme clusters"
         );
@@ -558,7 +566,7 @@ mod tests {
     }
 
     /// What `surface` draws over blue, 512 x 256.
-    async fn drawn_over_blue(device: &wgpu::Device, queue: &wgpu::Queue, surface: &Surface) -> Vec<u8> {
+    pub(super) async fn drawn_over_blue(device: &wgpu::Device, queue: &wgpu::Queue, surface: &Surface) -> Vec<u8> {
         let size = wgpu::Extent3d { width: 512, height: 256, depth_or_array_layers: 1 };
         let target = device.create_texture(&wgpu::TextureDescriptor {
             label: None,
@@ -609,7 +617,7 @@ mod tests {
 
     #[test]
     #[ignore = "requires a native GPU; run explicitly on a verified host"]
-    fn gpu_words_fade_as_if_they_were_rastered_faint_and_keep_their_tile() {
+    fn gpu_words_fade_as_if_they_were_rastered_faint_and_keep_their_letters() {
         pollster::block_on(async {
             let package = Package { on_demand: None, digest: String::new(), files: BTreeMap::from([
                 ("content/assets.json".into(), br#"{"assets":[]}"#.to_vec()), ("content/presentation.json".into(), b"{}".to_vec())]) };
@@ -621,16 +629,15 @@ mod tests {
                 {"kind": "text", "id": "hit", "text": "1284!", "rect": {"x": 0, "y": 20, "width": 100, "height": 60},
                     "style": {"font_size": 40, "color": [1, 0.8, 0.3, strength], "background": [0, 0, 0, behind]}}]})).unwrap();
             surface.prepare(&device, &queue, Some(&tree(1., 0.)), &BTreeMap::new(), 512, 256, &package).unwrap();
-            // Rastered faint, a colour keeps fewer shades.
-            for (strength, apart) in [(0.7, 3), (0.2, 6)] {
+            for strength in [0.7, 0.2] {
                 surface.prepare(&device, &queue, Some(&tree(strength, 0.)), &BTreeMap::new(), 512, 256, &package).unwrap();
                 assert!(surface.upload_bytes() < 1000, "only where it is: {}", surface.upload_bytes());
                 let faded = drawn_over_blue(&device, &queue, &surface).await;
                 let mut other = Surface::new(&device, wgpu::TextureFormat::Rgba8UnormSrgb, &package).unwrap();
                 other.prepare(&device, &queue, Some(&tree(strength, 1e-6)), &BTreeMap::new(), 512, 256, &package).unwrap();
                 let rastered = drawn_over_blue(&device, &queue, &other).await;
-                let differs = faded.iter().zip(&rastered).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
-                assert!(differs <= apart, "{strength}: {differs}");
+                let differs = letters::tests::apart(&faded, &rastered);
+                assert!(differs < letters::tests::EDGE, "{strength}: {differs}");
                 assert!(faded.chunks_exact(4).filter(|p| p[0] > 60).count() > 1000, "the words are there");
             }
         });

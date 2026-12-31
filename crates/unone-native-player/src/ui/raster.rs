@@ -1,12 +1,14 @@
 //! Rasterizing UI leaves: each leaf's SVG markup in surface pixels, and the
 //! raster of a window of that markup.
 mod images;
+mod letters;
 mod text;
 
 use resvg::{tiny_skia, usvg};
 use unone_engine::{UiNode, UiStyle};
 
-use super::{catalog::Catalog, fonts::Fonts, looks::{at_full_strength, stands_alone}};
+pub(super) use letters::{Letter, Standing};
+use super::{catalog::Catalog, fonts::Fonts, looks::{at_full_strength, bare_words}, text::Widths};
 use crate::{Package, R};
 
 /// The fonts and pictures UI leaves draw with, and the markup and raster of
@@ -14,12 +16,13 @@ use crate::{Package, R};
 pub(super) struct Rasterizer {
     catalog: Catalog,
     fonts: Fonts,
+    widths: Widths,
 }
 
 impl Rasterizer {
     pub(super) fn new(package: &Package) -> R<Self> {
         let fonts = Fonts::new(package)?;
-        Ok(Self { catalog: Catalog::new(package, &fonts)?, fonts })
+        Ok(Self { catalog: Catalog::new(package, &fonts)?, fonts, widths: Widths::default() })
     }
 
     #[cfg(test)]
@@ -35,8 +38,8 @@ impl Rasterizer {
         &mut self.catalog
     }
 
-    /// Read a picture left for its first use (on-demand packages).
-    pub(super) fn ensure_image(&mut self, package: &Package, id: &str) -> R<()> {
+    /// Look at a picture left for its first use (on-demand packages). False while it is being read.
+    pub(super) fn ensure_image(&mut self, package: &Package, id: &str) -> R<bool> {
         self.catalog.ensure(package, &self.fonts, id)
     }
 
@@ -70,7 +73,7 @@ impl Rasterizer {
     pub(super) fn leaf(&self, index: usize, node: &UiNode, [width, height]: [u32; 2], origin: [u32; 2], size: [u32; 2]) -> R<Vec<u8>> {
         let (node, _) = at_full_strength(node);
         let place = LeafBox::new(index, &node, width, height);
-        if stands_alone(&node) && place.radius == 0. {
+        if bare_words(&node) && place.radius == 0. {
             let mut words = String::new();
             self.content_markup(&mut words, index, &node, &place, width, height)?;
             let tree = self.read(&words, origin, size)?;

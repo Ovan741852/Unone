@@ -57,6 +57,16 @@ impl Instance {
         }
     }
 }
+impl Instance {
+    /// A letter of the letters' atlas in `colour`, cut at the box `cut`.
+    pub(super) fn letter(surface: [u32; 2], dest: [f64; 4], window: [f64; 4], cut: [f64; 4], colour: [f32; 4], strength: f64) -> Self {
+        let f = |v: [f64; 4]| v.map(|v| v as f32);
+        Self {
+            rect: clip_space(surface, dest), window: f(window), limits: [0.; 4], clip: f(cut),
+            params: [0., strength as f32, 3., 0.], tint: colour, slant: [0.; 2],
+        }
+    }
+}
 /// A leaf that is only a coloured box: a panel, or a button without words. None: it needs a raster.
 /// Its colours may change every frame (a flash, a glow) at the cost of a few numbers.
 pub(super) fn shape(index: usize, node: &UiNode, surface: [u32; 2]) -> Option<Instance> {
@@ -74,8 +84,57 @@ pub(super) fn shape(index: usize, node: &UiNode, surface: [u32; 2]) -> Option<In
 }
 pub(super) const INSTANCE_BYTES: u64 = std::mem::size_of::<Instance>() as u64;
 
+/// A texture the UI draws from.
+pub(super) struct Sheet {
+    pub(super) texture: wgpu::Texture,
+    pub(super) group: wgpu::BindGroup,
+}
+impl Sheet {
+    /// Fills a window with `pixels`.
+    pub(super) fn write(&self, queue: &wgpu::Queue, [x, y]: [u32; 2], [width, height]: [u32; 2], pixels: &[u8]) {
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo { texture: &self.texture, mip_level: 0, origin: wgpu::Origin3d { x, y, z: 0 }, aspect: wgpu::TextureAspect::All },
+            pixels,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some((pixels.len() / height as usize) as u32), rows_per_image: Some(height) },
+            wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        );
+    }
+}
+/// Makes the textures the UI draws from.
+pub(super) struct Sheets {
+    pub(super) layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+}
+impl Sheets {
+    pub(super) fn new(device: &wgpu::Device) -> Self {
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor { mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() });
+        Self { layout: tile_layout(device), sampler }
+    }
+    pub(super) fn sheet(&self, device: &wgpu::Device, format: wgpu::TextureFormat, [width, height]: [u32; 2]) -> Sheet {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("ui tiles"),
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("ui tiles"),
+            layout: &self.layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&texture.create_view(&Default::default())) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+            ],
+        });
+        Sheet { texture, group }
+    }
+}
+
 /// One tile texture and its sampler, read by the fragment shader.
-pub(super) fn tile_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+fn tile_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("ui"),
         entries: &[

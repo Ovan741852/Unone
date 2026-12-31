@@ -6,7 +6,6 @@
 use std::{
     cell::{Cell, OnceCell},
     collections::{BTreeMap, BTreeSet},
-    io::Cursor,
     num::NonZero,
     sync::{
         Arc,
@@ -16,11 +15,14 @@ use std::{
     time::Duration,
 };
 
-use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Player, Source};
+use rodio::{DeviceSinkBuilder, MixerDeviceSink, Player, Source};
 use serde_json::Value;
 use unone_engine::{AudioPhase, WorldSnapshot};
 
 use crate::Package;
+
+mod sounds;
+use sounds::Sounds;
 
 /// Left (-1) to right (1), changed while the source plays.
 #[derive(Clone)]
@@ -91,9 +93,7 @@ pub struct NativeAudio {
     output: OnceCell<Result<MixerDeviceSink, String>>,
     /// The device while it opens on a thread of its own (`open_output`).
     opening: Cell<Option<JoinHandle<Result<MixerDeviceSink, String>>>>,
-    assets: BTreeMap<String, Vec<u8>>,
-    bundled_assets: BTreeMap<String, String>,
-    package: Option<Arc<Package>>,
+    sounds: Sounds,
     declared_levels: BTreeMap<String, f32>,
     loops: BTreeMap<String, Player>,
     pans: BTreeMap<String, SharedPan>,
@@ -108,7 +108,6 @@ fn open_output() -> Result<MixerDeviceSink, String> {
 #[cfg(test)]
 mod tests {
     use super::NativeAudio;
-    use std::collections::BTreeMap;
     use unone_engine::AudioPhase;
 
     #[test]
@@ -168,52 +167,26 @@ mod tests {
             1.0
         );
     }
-
-    #[test]
-    fn verified_pcm_wav_decodes_without_an_output_device() {
-        // A decoder test must not depend on the CI machine having speakers.
-        let mut wav = b"RIFF\x24\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x44\xac\x00\x00\x88\x58\x01\x00\x02\x00\x10\x00data\x00\x00\x00\x00".to_vec();
-        wav.extend_from_slice(&[]);
-        let mut audio = NativeAudio {
-            output: Default::default(),
-            opening: Default::default(),
-            assets: BTreeMap::from([(String::from("audio://tone"), wav)]),
-            bundled_assets: BTreeMap::new(),
-            package: None,
-            declared_levels: BTreeMap::new(),
-            loops: BTreeMap::new(),
-            pans: BTreeMap::new(),
-            one_shots: Vec::new(),
-            failures: Vec::new(),
-        };
-        assert!(audio.decode("audio://tone", false).is_ok());
-        let error = match audio.decode("audio://missing", false) {
-            Ok(_) => panic!("missing asset must fail closed"),
-            Err(error) => error,
-        };
-        assert!(error.contains("NATIVE_AUDIO_ASSET_MISSING"));
-    }
 }
 
 impl NativeAudio {
     pub fn new(package: Arc<Package>) -> Self {
+        let (sounds, failure) = match Sounds::declared(Arc::clone(&package)) {
+            Ok(sounds) => (sounds, None),
+            Err(error) => (Sounds::none(Arc::clone(&package)), Some(error)),
+        };
         let mut audio = Self {
             output: OnceCell::new(),
             opening: Cell::new(None),
-            assets: BTreeMap::new(),
-            bundled_assets: BTreeMap::new(),
-            package: package.on_demand.is_some().then(|| Arc::clone(&package)),
+            sounds,
             declared_levels: BTreeMap::new(),
             loops: BTreeMap::new(),
             pans: BTreeMap::new(),
             one_shots: Vec::new(),
-            failures: Vec::new(),
+            failures: failure.into_iter().collect(),
         };
-        if let Err(error) = audio.load_assets(&package) {
-            audio.failures.push(error);
-        }
         audio.load_declared_levels(&package);
-        if audio.assets.is_empty() && audio.bundled_assets.is_empty() {
+        if audio.sounds.count() == 0 {
             return audio;
         }
         // A phone takes a tenth of a second and more to open its output. The game's start does not wait for that;
@@ -241,37 +214,11 @@ impl NativeAudio {
         self.output.get()?.as_ref().ok()
     }
 
-    fn load_assets(&mut self, package: &Package) -> Result<(), String> {
-        let bytes = package
-            .get("content/assets.json")
-            .map_err(|_| "NATIVE_AUDIO_ASSET_MANIFEST_MISSING".to_string())?;
-        let manifest: Value = serde_json::from_slice(bytes)
-            .map_err(|error| format!("NATIVE_AUDIO_ASSET_MANIFEST_INVALID: {error}"))?;
-        for asset in manifest["assets"].as_array().into_iter().flatten() {
-            if asset["kind"].as_str() != Some("audio") {
-                continue;
-            }
-            let id = asset["id"]
-                .as_str()
-                .ok_or("NATIVE_AUDIO_ASSET_ID_MISSING")?;
-            let source = asset["source"]
-                .as_str()
-                .ok_or("NATIVE_AUDIO_ASSET_SOURCE_MISSING")?;
-            let path = format!("content/{source}");
-            if self.package.is_some() {
-                self.bundled_assets.insert(id.to_string(), path);
-            } else {
-                self.assets.insert(id.to_string(), package.get(&path)?.to_vec());
-            }
-        }
-        Ok(())
-    }
-
     fn load_declared_levels(&mut self, package: &Package) {
         let Ok(bytes) = package.get("content/project.json") else {
             return;
         };
-        let Ok(project) = serde_json::from_slice::<Value>(bytes) else {
+        let Ok(project) = serde_json::from_slice::<Value>(&bytes) else {
             return;
         };
         let Some(categories) = project["config"]["audio"]["categories"].as_object() else {
@@ -287,27 +234,6 @@ impl NativeAudio {
 
     fn sink(&self) -> Option<Player> {
         self.output().map(|output| Player::connect_new(output.mixer()))
-    }
-
-    fn decode(
-        &mut self,
-        asset: &str,
-        looping: bool,
-    ) -> Result<Box<dyn Source<Item = f32> + Send>, String> {
-        let bytes = if let Some(bytes) = self.assets.get(asset) {
-            bytes.clone()
-        } else if let (Some(package), Some(path)) = (&self.package, self.bundled_assets.get(asset)) {
-            package.get(path)?.to_vec()
-        } else {
-            return Err(format!("NATIVE_AUDIO_ASSET_MISSING: {asset}"));
-        };
-        let decoder = Decoder::try_from(Cursor::new(bytes))
-            .map_err(|error| format!("NATIVE_AUDIO_DECODE_FAILED: {asset}: {error}"))?;
-        if looping {
-            Ok(Box::new(decoder.repeat_infinite()))
-        } else {
-            Ok(Box::new(decoder))
-        }
     }
 
     fn bus_gain(
@@ -377,8 +303,9 @@ impl NativeAudio {
         let Some(sink) = self.sink() else {
             return;
         };
-        match self.decode(&source.asset, !source.once) {
-            Ok(decoded) => {
+        match self.sounds.soon(&source.asset) {
+            Ok(Some(decoder)) => {
+                let decoded: Box<dyn Source<Item = f32> + Send> = if source.once { Box::new(decoder) } else { Box::new(decoder.repeat_infinite()) };
                 let pan = SharedPan::new(source.pan);
                 sink.append(PannedSource { input: decoded, pan: pan.clone(), right: None });
                 self.pans.insert(source.handle.clone(), pan);
@@ -386,7 +313,8 @@ impl NativeAudio {
                 self.loops.insert(source.handle.clone(), sink);
                 self.update_loop(source, snapshot);
             }
-            Err(error) if crate::package::is_arriving(&error) => {} // the next sync asks again
+            Ok(None) => {} // the next sync asks again
+            Err(error) if crate::package::is_arriving(&error) => {}
             Err(error) => self.failures.push(error),
         }
     }
@@ -402,7 +330,7 @@ impl NativeAudio {
         let Some(sink) = self.sink() else {
             return;
         };
-        match self.decode(&event.asset, false) {
+        match self.sounds.now(&event.asset) {
             Ok(decoded) => {
                 sink.append(PannedSource {
                     input: decoded,
@@ -476,7 +404,7 @@ impl NativeAudio {
     pub fn report(&self) -> Value {
         serde_json::json!({
             "available": self.output().is_some(),
-            "declared_assets": self.assets.len() + self.bundled_assets.len(),
+            "declared_assets": self.sounds.count(),
             "live": self.loops.keys().collect::<Vec<_>>(),
             "failures": self.failures,
             "unavailable": self.output.get().and_then(|output| output.as_ref().err()),

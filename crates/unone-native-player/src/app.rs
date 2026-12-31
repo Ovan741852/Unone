@@ -10,6 +10,8 @@ use crate::{
     R, Settings, audio,
     captures::Captures,
     controls::{Controls, Sight},
+    frame_log::{Frame, FrameLog},
+    heap_dumps::HeapDumps,
     game::{Game, read_presentation},
     host::{HostLoop, SharedWindow},
     lanes::Lanes,
@@ -43,6 +45,8 @@ pub(crate) struct App {
     /// None in a headless run and while the app is in the background.
     display: Option<Display>,
     telemetry: Telemetry,
+    frame_log: Option<FrameLog>,
+    heap_dumps: Option<HeapDumps>,
     captures: Captures,
     unsupported: Unsupported,
     quit_request_presented: bool,
@@ -111,6 +115,8 @@ impl App {
             game,
             display: None,
             telemetry: Telemetry::new(boot, settings.warmup),
+            frame_log: settings.frame_log.as_deref().map(FrameLog::create).transpose()?,
+            heap_dumps: settings.heap_dumps.as_deref().map(HeapDumps::into).transpose()?,
             captures: Default::default(),
             unsupported: Default::default(),
             quit_request_presented: false,
@@ -127,6 +133,9 @@ impl App {
         }
         renderer.set_lod_enabled(!self.settings.disable_lod);
         renderer.leave_out_bad_pictures(self.game.is_lenient());
+        if self.settings.goes_on_beside() {
+            renderer.play_live();
+        }
         if self.settings.gpu_times {
             renderer.time_frames();
         }
@@ -160,7 +169,11 @@ impl App {
 
     /// Takes over the tick under way, if there is one, and says how long it ran.
     fn settle(&mut self) -> R<Option<Duration>> {
-        self.game.settle(self.display.as_mut().map(|display| &mut display.renderer))
+        let ran = self.game.settle(self.display.as_mut().map(|display| &mut display.renderer))?;
+        if let Some(dumps) = &mut self.heap_dumps {
+            dumps.look(&self.game)?;
+        }
+        Ok(ran)
     }
 
     fn sync_pictures(&mut self) -> R<()> {
@@ -178,8 +191,13 @@ impl App {
                 self.error = Some(error);
                 break;
             }
+            let took = ticking.elapsed();
             if i >= self.settings.warmup {
-                self.telemetry.ticked(ticking.elapsed());
+                self.telemetry.ticked(took);
+            }
+            if let Err(error) = self.log_frame(Frame { interval: took, rules: took, tick_wait: took, ..Default::default() }) {
+                self.error = Some(error);
+                break;
             }
         }
         self.finish();

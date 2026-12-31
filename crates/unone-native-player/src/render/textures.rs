@@ -7,8 +7,11 @@ use unone_engine::{
     SpriteResourcePlanUpdate, WorldSnapshot,
 };
 
-use crate::{Package, asset_groups::{AssetGroups, Fetched}, sprite_resources::{Budget, Resources, TextureCatalog, next_epoch}};
-use super::{Gpu, R, Stats, assets::indexed_texture, decode_ahead::DecodeAhead, material_samplers::MaterialSamplers, scene_copy::SceneCopy, texture_decode::{Pixels, read_texture}};
+use crate::{Package, package::{PackageFile, is_arriving}, asset_groups::{AssetGroups, Fetched}, beside::{Allowance, Beside}, sprite_resources::{Budget, Resources, TextureCatalog, next_epoch}};
+use super::{Gpu, R, Stats, assets::indexed_texture, material_samplers::MaterialSamplers, scene_copy::SceneCopy, texture_decode::{PixelTexture, Pixels, read_texture}};
+
+/// A decoded picture: its size, GPU bytes and pixels, which one over the budget comes without.
+type Decoded = ((u32, u32), u64, Option<PixelTexture>);
 
 /// How a mesh or an effect part reads its picture; sprites read it nearest and clamped.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -58,7 +61,11 @@ pub(super) struct Textures {
     /// Resident textures nothing needs now, with the sync that last needed them.
     idle: BTreeMap<String, u64>,
     turn: u64,
-    ahead: Option<DecodeAhead>,
+    ahead: Option<Beside<R<Decoded>>>,
+    /// Whether the game goes on without a picture that is not decoded yet.
+    patient: bool,
+    /// What this frame still gives to uploads of pictures that can wait.
+    allowance: Allowance,
     /// Pictures asked for before the app had downloaded them, until they are resident. What reads one is not drawn.
     coming: BTreeSet<String>,
     /// Those the frame would have drawn.
@@ -116,6 +123,8 @@ impl Textures {
             idle: BTreeMap::new(),
             turn: 0,
             ahead: None,
+            patient: false,
+            allowance: Allowance::default(),
             coming: BTreeSet::new(),
             missed: RefCell::default(),
         }
@@ -152,7 +161,7 @@ impl Textures {
             "content/{}",
             texture["source"].as_str().ok_or("TEXTURE_SOURCE_MISSING")?
         ))?;
-        let (group, bytes, size) = load_texture(gpu.device(), gpu.queue(), &self.layout, bytes, u64::MAX)
+        let (group, bytes, size) = load_texture(gpu.device(), gpu.queue(), &self.layout, &bytes, u64::MAX)
             .map_err(|error| format!("{error}; asset={}", texture["id"]))?;
         let Uploaded { group, view, rows } = group.ok_or("NATIVE_TEXTURE_BUDGET_PENDING")?;
         self.views.insert(texture_id.to_owned(), (view, rows));
@@ -162,6 +171,12 @@ impl Textures {
         self.dims.insert(texture_id.to_owned(), size);
         self.pinned.insert(texture_id.to_owned());
         Ok(group)
+    }
+
+    /// Whether pictures that are missing from now on are decoded beside the frames, and drawn once they are there. A game
+    /// that has begun would rather show one a moment later than stand still; what a tool draws has to be whole.
+    pub(super) fn wait_for_pictures(&mut self, wait: bool) {
+        self.patient = !wait;
     }
 
     fn is_coming(&self, id: &str) -> bool {
@@ -189,11 +204,20 @@ impl Textures {
         if self.estimates.get(id).is_some_and(|bytes| *bytes > max_bytes) {return Ok(None);}
         if self.bound.contains_key(id) {return Ok(self.bytes.get(id).copied().filter(|bytes| *bytes <= max_bytes));}
         let path = format!("content/{source}");
-        if package.arriving(&path) {
-            self.coming.insert(id.into());
-            return Ok(None);
+        if self.patient && let Some(fetched) = self.fetch(gpu, package, id, &path, max_bytes)? {
+            if matches!(fetched, Fetched::Later) {
+                self.coming.insert(id.into());
+            }
+            return Ok(if let Fetched::Ready(bytes) = fetched { Some(bytes) } else { None });
         }
-        let loaded = load_texture(gpu.device(), gpu.queue(), &self.layout, package.get(&path)?, max_bytes)?;
+        let bytes = match package.get(&path) {
+            Err(error) if is_arriving(&error) => {
+                self.coming.insert(id.into());
+                return Ok(None);
+            }
+            bytes => bytes?,
+        };
+        let loaded = load_texture(gpu.device(), gpu.queue(), &self.layout, &bytes, max_bytes)?;
         Ok(self.keep(id, loaded))
     }
 
@@ -201,17 +225,17 @@ impl Textures {
     /// dozens, and one after another they are most of what the player waits for. A picture that cannot be read is
     /// left to `ensure`, which says why.
     fn ensure_together(&mut self, gpu: &Gpu, package: &Package, ids: &BTreeSet<String>) {
-        let missing: Vec<(&str, &[u8])> = ids.iter().filter(|id| !self.bound.contains_key(*id) && !self.coming.contains(*id)).filter_map(|id| {
+        if self.patient { return; }
+        let missing: Vec<(&str, PackageFile)> = ids.iter().filter(|id| !self.bound.contains_key(*id) && !self.coming.contains(*id)).filter_map(|id| {
             let source = self.catalog.texture_source(id).ok()?;
-            Some((id.as_str(), package.get(&format!("content/{source}")).ok()?))
+            Some((id.as_str(), package.file(&format!("content/{source}")).ok()?))
         }).collect();
         if missing.len() < 2 { return; }
-        let (features, max_side) = (gpu.device().features(), gpu.device().limits().max_texture_dimension_2d);
         for group in missing.chunks(16) { // so many wait as pixels at once
-            let decoded = crate::ui::share(group, |(_, bytes)| read_texture(bytes, features, u64::MAX, max_side));
+            let decoded = crate::beside::share(group, |(_, file)| decode(gpu.device(), gpu.queue(), &file.read()?, u64::MAX));
             for ((id, _), decoded) in group.iter().zip(decoded) {
-                let Ok((size, bytes, pixels)) = decoded else { continue };
-                let texture = pixels.map(|pixels| upload(gpu.device(), gpu.queue(), &self.layout, &pixels, TEXTURE_LABELS));
+                let Ok((size, bytes, texture)) = decoded else { continue };
+                let texture = texture.map(|texture| bind(gpu.device(), &self.layout, &texture, "native-texture-bind-group"));
                 self.keep(id, (texture, bytes, size));
             }
         }
@@ -219,19 +243,41 @@ impl Textures {
 
     /// `ensure` for a picture that can wait: it is decoded on another thread and uploaded in a later frame.
     fn ensure_soon(&mut self, gpu: &Gpu, package: &Package, id: &str, max_bytes: u64) -> R<Fetched> {
-        let ahead = self.ahead.get_or_insert_with(|| DecodeAhead::new(gpu.device().features(), gpu.device().limits().max_texture_dimension_2d));
-        if self.bound.contains_key(id) || self.estimates.get(id).is_some_and(|bytes| *bytes > max_bytes) || !ahead.available() {
+        if self.bound.contains_key(id) || self.estimates.get(id).is_some_and(|bytes| *bytes > max_bytes) {
             return self.ensure_now(gpu, package, id, max_bytes);
         }
         let path = format!("content/{}", self.catalog.texture_source(id)?);
-        if package.arriving(&path) {
-            self.coming.insert(id.into());
-            return Ok(Fetched::Later);
+        match self.fetch(gpu, package, id, &path, max_bytes)? {
+            Some(fetched) => Ok(fetched),
+            None => self.ensure_now(gpu, package, id, max_bytes),
         }
-        let Some((size, bytes, pixels)) = ahead.take(id, max_bytes, || package.get(&path))? else { return Ok(Fetched::Later) };
-        let pixels = pixels.filter(|_| bytes <= max_bytes);
-        let texture = pixels.map(|pixels| upload(gpu.device(), gpu.queue(), &self.layout, &pixels, TEXTURE_LABELS));
-        Ok(self.keep(id, (texture, bytes, size)).map_or(Fetched::OverBudget, Fetched::Ready))
+    }
+
+    /// Picture `id` from the threads beside the frames: later until one has decoded it and a frame has time to upload it.
+    /// None without a thread.
+    fn fetch(&mut self, gpu: &Gpu, package: &Package, id: &str, path: &str, max_bytes: u64) -> R<Option<Fetched>> {
+        let ahead = self.ahead.get_or_insert_with(|| Beside::new("unone-pictures"));
+        if !ahead.available() {
+            return Ok(None);
+        }
+        if self.allowance.is_spent() {
+            return Ok(Some(Fetched::Later));
+        }
+        let decoded = ahead.take(id, || {
+            let (file, device, queue) = (package.file(path)?, gpu.device().clone(), gpu.queue().clone());
+            Ok(Box::new(move || decode(&device, &queue, &file.read()?, max_bytes)))
+        })?;
+        let (size, bytes, texture) = match decoded {
+            None => return Ok(Some(Fetched::Later)),
+            Some(Err(error)) if is_arriving(&error) => {
+                self.coming.insert(id.into());
+                return Ok(Some(Fetched::Later));
+            }
+            Some(decoded) => decoded?,
+        };
+        let texture = texture.filter(|_| bytes <= max_bytes);
+        let texture = texture.map(|texture| self.allowance.spend(|| bind(gpu.device(), &self.layout, &texture, "native-texture-bind-group")));
+        Ok(Some(self.keep(id, (texture, bytes, size)).map_or(Fetched::OverBudget, Fetched::Ready)))
     }
 
     /// `ensure`, telling a picture that is still on its way from one over the budget.
@@ -357,6 +403,7 @@ impl TextureResidency {
         if let Some(plan) = update.resources {self.plan = plan;}
         self.plan_revision = Some(update.revision);
         self.note_particles(s);
+        textures.allowance.renew();
         self.groups.advance(package, |id, limit, soon| match soon {
             true => textures.ensure_soon(gpu, package, id, limit),
             false => textures.ensure_now(gpu, package, id, limit),
@@ -480,44 +527,28 @@ fn texture_group(
     }))
 }
 
-/// Upload an image as an sRGB texture sampled nearest. `labels` name the
-/// texture and its bind group for graphics debuggers.
-fn upload(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    layout: &wgpu::BindGroupLayout,
-    pixels: &Pixels,
-    labels: [Option<&str>; 2],
-) -> Uploaded {
-    let (width, height) = pixels.size;
-    let size = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
-    // RGBA is a format of 1x1 blocks of 4 bytes.
-    let block = pixels.format.block_dimensions().0;
-    let block_bytes = pixels.format.block_copy_size(None).expect("a colour format");
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: labels[0], size, mip_level_count: 1, sample_count: 1,
-        dimension: wgpu::TextureDimension::D2, format: pixels.format,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, view_formats: &[],
-    });
-    queue.write_texture(texture.as_image_copy(), &pixels.data, wgpu::TexelCopyBufferLayout {
-        offset: 0, bytes_per_row: Some(width.div_ceil(block) * block_bytes), rows_per_image: Some(height.div_ceil(block)),
-    }, size);
+/// What draws read a picture with, sampled nearest. `label` names it for graphics debuggers.
+fn bind(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, PixelTexture { texture, bottom_row_first }: &PixelTexture, label: &str) -> Uploaded {
     let rows = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("texture-rows"), usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_SRC,
-        contents: bytemuck::cast_slice(&[f32::from(u8::from(pixels.bottom_row_first)), 0., 0., 0.]),
+        contents: bytemuck::cast_slice(&[f32::from(u8::from(*bottom_row_first)), 0., 0., 0.]),
     });
     let view = texture.create_view(&Default::default());
     let nearest = Sampling { filter: Geometry3DFilter::Nearest, address: Geometry3DAddress::Clamp };
-    Uploaded { group: texture_group(device, layout, &view, &rows, nearest, labels[1]), view, rows }
+    Uploaded { group: texture_group(device, layout, &view, &rows, nearest, Some(label)), view, rows }
 }
 
 /// A 1x1 texture of one colour.
 pub(super) fn solid_texture(gpu: &Gpu, layout: &wgpu::BindGroupLayout, rgba: [u8; 4]) -> Arc<wgpu::BindGroup> {
-    let labels = [Some("native-solid-texture"), Some("native-solid-texture-bind-group")];
-    upload(gpu.device(), gpu.queue(), layout, &Pixels::rgba((1, 1), rgba.to_vec()), labels).group
+    let texture = Pixels::rgba((1, 1), rgba.to_vec()).texture(gpu.device(), gpu.queue(), "native-solid-texture");
+    bind(gpu.device(), layout, &texture, "native-solid-texture-bind-group").group
 }
 
-const TEXTURE_LABELS: [Option<&str>; 2] = [Some("native-texture"), Some("native-texture-bind-group")];
+/// A picture as the GPU has it, unless it is over `max_bytes`. On any thread.
+fn decode(device: &wgpu::Device, queue: &wgpu::Queue, bytes: &[u8], max_bytes: u64) -> R<Decoded> {
+    let (size, byte_length, pixels) = read_texture(bytes, device.features(), max_bytes, device.limits().max_texture_dimension_2d)?;
+    Ok((size, byte_length, pixels.map(|pixels| pixels.texture(device, queue, "native-texture"))))
+}
 
 /// Decode and upload a texture within `max_bytes`: its bind group (None while
 /// over budget), GPU byte length and size.
@@ -528,10 +559,8 @@ fn load_texture(
     bytes: &[u8],
     max_bytes:u64,
 ) -> R<(Option<Uploaded>,u64,(u32,u32))> {
-    let (size, byte_length, pixels) = read_texture(bytes, device.features(), max_bytes, device.limits().max_texture_dimension_2d)?;
-    let Some(pixels) = pixels else {return Ok((None, byte_length, size));};
-    let texture = upload(device, queue, layout, &pixels, TEXTURE_LABELS);
-    Ok((Some(texture), byte_length, size))
+    let (size, byte_length, texture) = decode(device, queue, bytes, max_bytes)?;
+    Ok((texture.map(|texture| bind(device, layout, &texture, "native-texture-bind-group")), byte_length, size))
 }
 
 #[cfg(test)]

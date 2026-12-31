@@ -4,17 +4,19 @@
 //! few numbers, never another decode or raster.
 use std::collections::BTreeMap;
 
-use base64::Engine;
 use unone_engine::{UiImageFit, UiNode, UiRect};
 
 use super::{catalog::Catalog, raster::LeafBox};
 use super::quads::Instance;
-use crate::R;
+use crate::{R, beside::{Allowance, Beside, Job}, ktx2, package::PackageFile, staging::{Piece, fill, texture}};
 
 /// Texture bytes kept for pictures the current page does not show.
 const KEPT_BYTES: u64 = 96 << 20;
 /// A larger picture stays with the rasterizer.
 const MAX_SIDE: u32 = 4096;
+
+/// A picture of no more pixels than this is decoded within the frames that want it, as far as their time reaches.
+const SMALL: f64 = 256. * 256.;
 
 struct Picture {
     group: wgpu::BindGroup,
@@ -25,11 +27,7 @@ pub(super) struct Pictures {
     sampler: wgpu::Sampler,
     held: BTreeMap<String, Picture>,
     turn: u64,
-}
-/// Premultiplied pixels of a picture and of each half-size step below it.
-struct Pixels {
-    size: [u32; 2],
-    levels: Vec<Vec<u8>>,
+    ahead: Option<Beside<R<Decoded>>>,
 }
 
 /// The pictures of a leaf that the GPU can draw; None leaves it to the rasterizer.
@@ -43,10 +41,8 @@ pub(super) fn assets<'a>(catalog: &Catalog, node: &'a UiNode) -> Option<Vec<&'a 
         UiNode::ImageBatch { quads, .. } => quads.iter().map(|quad| quad.asset.as_str()).collect(),
         _ => return None,
     };
-    let drawable = |id: &&str| match catalog.uri(id).zip(catalog.size(id)) {
-        Some((uri, (w, h))) => {
-            !uri.starts_with("data:image/svg") && w.max(h) <= f64::from(MAX_SIDE)
-        }
+    let drawable = |id: &&str| match catalog.size(id) {
+        Some((w, h)) => !catalog.is_svg(id) && w.max(h) <= f64::from(MAX_SIDE),
         // Still on its way from the app, or left out; under the strict policy the rasterizer words the error.
         None => catalog.on_its_way(id) || catalog.leaves_out(),
     };
@@ -69,26 +65,47 @@ fn halve(source: &[u8], [w, h]: [u32; 2]) -> Vec<u8> {
     out
 }
 
-fn decode(uri: &str, asset: &str) -> R<Pixels> {
+/// What makes a texture and fills it.
+pub(super) type Gpu<'a> = (&'a wgpu::Device, &'a wgpu::Queue);
+
+/// A picture as the GPU has it.
+struct Decoded {
+    texture: wgpu::Texture,
+    bytes: u64,
+}
+
+/// Premultiplied pixels of a picture and of each half-size step below it. On any thread.
+fn decode(gpu: Gpu, file: &PackageFile, asset: &str) -> R<Decoded> {
     let invalid = |e: String| format!("UI_IMAGE_INVALID: asset={asset}; {e}");
-    let data = uri.split_once("base64,").ok_or_else(|| invalid("no picture data".into()))?.1;
-    let bytes = base64::engine::general_purpose::STANDARD.decode(data).map_err(|e| invalid(e.to_string()))?;
-    let picture = image::load_from_memory(&bytes).map_err(|e| invalid(e.to_string()))?.into_rgba8();
-    let mut size = [picture.width(), picture.height()];
-    let mut level = picture.into_raw();
+    let bytes = file.read()?;
+    let (mut size, mut level) = if ktx2::is_ktx2(&bytes) {
+        let (width, height) = ktx2::dimensions(&bytes).map_err(invalid)?;
+        ([width, height], ktx2::transcode(&bytes, unone_basisu::Target::Rgba8).map_err(invalid)?)
+    } else {
+        let picture = image::load_from_memory(&bytes).map_err(|e| invalid(e.to_string()))?.into_rgba8();
+        ([picture.width(), picture.height()], picture.into_raw())
+    };
     for p in level.chunks_exact_mut(4) {
         let a = u32::from(p[3]);
         for c in &mut p[..3] {
             *c = ((u32::from(*c) * a + 127) / 255) as u8;
         }
     }
-    let full = size;
-    let mut levels = vec![level];
+    let mut levels = vec![(size, level)];
     while size != [1, 1] {
-        levels.push(halve(levels.last().expect("a level"), size));
+        let half = halve(&levels.last().expect("a level").1, size);
         size = size.map(|v| (v / 2).max(1));
+        levels.push((size, half));
     }
-    Ok(Pixels { size: full, levels })
+    Ok(give(gpu, &levels))
+}
+
+/// Stored colour values, filtered as they are, like the Web hosts and the rasterizer.
+fn give((device, queue): Gpu, levels: &[([u32; 2], Vec<u8>)]) -> Decoded {
+    let texture = texture(device, "ui picture", wgpu::TextureFormat::Rgba8Unorm, levels[0].0, levels.len() as u32);
+    let pieces: Vec<_> = levels.iter().zip(0..).map(|((size, data), level)| Piece { level, origin: [0; 2], size: *size, row_bytes: size[0] * 4, rows: size[1], data }).collect();
+    fill(device, queue, &texture, &pieces);
+    Decoded { texture, bytes: levels.iter().map(|(_, data)| data.len() as u64).sum() }
 }
 
 impl Pictures {
@@ -100,7 +117,7 @@ impl Pictures {
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
-        Self { sampler, held: BTreeMap::new(), turn: 0 }
+        Self { sampler, held: BTreeMap::new(), turn: 0, ahead: None }
     }
     pub(super) fn group(&self, asset: &str) -> Option<&wgpu::BindGroup> {
         self.held.get(asset).map(|picture| &picture.group)
@@ -108,32 +125,77 @@ impl Pictures {
     pub(super) fn forget(&mut self, asset: &str) {
         self.held.remove(asset);
     }
-    /// Decode and upload what the page needs and does not hold yet; let go of
-    /// the longest unused pictures beyond the budget. Returns uploaded bytes.
-    pub(super) fn load(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout, catalog: &Catalog, wanted: &[&str]) -> R<u64> {
+    /// Decode and upload what the page needs and does not hold yet, as far as the allowance reaches; let go of
+    /// the longest unused pictures beyond the budget. Returns uploaded bytes,
+    /// and whether some are still to come.
+    pub(super) fn load(&mut self, gpu: Gpu, layout: &wgpu::BindGroupLayout, catalog: &Catalog, wanted: &[&str], allowance: &mut Allowance) -> R<(u64, bool)> {
         self.turn += 1;
         let mut missing = std::collections::BTreeSet::new();
         for id in wanted {
             match self.held.get_mut(*id) {
                 Some(picture) => picture.used = self.turn,
-                None => if catalog.uri(id).is_some() { missing.insert(*id); },
+                None => if catalog.file(id).is_some() { missing.insert(*id); },
             }
         }
-        let missing: Vec<&str> = missing.into_iter().collect();
+        let mut missing: Vec<&str> = missing.into_iter().collect();
         let mut uploaded = 0;
+        let mut coming = false;
+        if !allowance.is_endless() {
+            let small = |id: &&str| catalog.size(id).is_some_and(|(width, height)| width * height <= SMALL);
+            let large: Vec<&str> = missing.extract_if(.., |id| !small(&&**id)).collect();
+            for id in large {
+                match self.fetch(gpu, catalog, id, allowance) {
+                    None => coming = true,
+                    Some(pixels) => uploaded += allowance.spend(|| self.hold(gpu, layout, catalog, id, pixels))?,
+                }
+            }
+        }
         // A page can bring dozens of pictures. A few at a time bounds the decoded pixels held at once.
         for group in missing.chunks(16) {
-            let decoded = super::surface::share(group, |id| decode(catalog.uri(id).expect("only pictures that are here are missing"), id));
+            let decoded = allowance.share(group, |id| decode(gpu, catalog.file(id).expect("only pictures that are here are missing"), id));
             for (id, pixels) in group.iter().zip(decoded) {
-                // One that cannot be read is held as a clear pixel, so it is not decoded again.
-                let pixels = catalog.leave_out(pixels)?.unwrap_or_else(|| Pixels { size: [1, 1], levels: vec![vec![0; 4]] });
-                let picture = self.upload(device, queue, layout, &pixels);
-                uploaded += picture.bytes;
-                self.held.insert((*id).to_owned(), picture);
+                match pixels {
+                    None => coming = true,
+                    Some(pixels) => uploaded += allowance.spend(|| self.hold(gpu, layout, catalog, id, pixels))?,
+                }
             }
         }
-        self.let_go();
-        Ok(uploaded)
+        if !coming {
+            // Until then the page before is still shown.
+            self.let_go();
+        }
+        Ok((uploaded, coming))
+    }
+    /// A picture from the threads beside the frames; None until one has decoded it and this frame has time for it.
+    fn fetch(&mut self, gpu: Gpu, catalog: &Catalog, id: &str, allowance: &Allowance) -> Option<R<Decoded>> {
+        let ahead = self.ahead.get_or_insert_with(|| Beside::new("unone-ui-pictures"));
+        let file = catalog.file(id).expect("only pictures that are here are missing");
+        if !ahead.available() {
+            return Some(decode(gpu, file, id));
+        }
+        if allowance.is_spent() {
+            return None;
+        }
+        let job = || {
+            let (device, queue, file, id) = (gpu.0.clone(), gpu.1.clone(), file.clone(), id.to_owned());
+            Ok(Box::new(move || decode((&device, &queue), &file, &id)) as Job<_>)
+        };
+        ahead.take(id, job).transpose().map(|taken| taken.and_then(|pixels| pixels))
+    }
+    /// Keeps a decoded picture; returns its bytes.
+    fn hold(&mut self, gpu: Gpu, layout: &wgpu::BindGroupLayout, catalog: &Catalog, id: &str, decoded: R<Decoded>) -> R<u64> {
+        // One that cannot be read is held as a clear pixel, so it is not decoded again.
+        let Decoded { texture, bytes } = catalog.leave_out(decoded)?.unwrap_or_else(|| give(gpu, &[([1, 1], vec![0; 4])]));
+        let group = gpu.0.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("ui picture"),
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&texture.create_view(&Default::default())) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+            ],
+        });
+        self.held.insert(id.to_owned(), Picture { group, bytes, used: self.turn });
+        Ok(bytes)
     }
     fn let_go(&mut self) {
         let mut idle: Vec<(u64, String, u64)> = self.held.iter().filter(|(_, p)| p.used != self.turn)
@@ -145,39 +207,6 @@ impl Pictures {
             bytes -= size;
             self.held.remove(&id);
         }
-    }
-    fn upload(&self, device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout, pixels: &Pixels) -> Picture {
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("ui picture"),
-            size: wgpu::Extent3d { width: pixels.size[0], height: pixels.size[1], depth_or_array_layers: 1 },
-            mip_level_count: pixels.levels.len() as u32,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            // Stored colour values, filtered as they are, like the Web hosts and the rasterizer.
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        let mut bytes = 0;
-        for (level, data) in pixels.levels.iter().enumerate() {
-            let [width, height] = pixels.size.map(|v| (v >> level).max(1));
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo { texture: &texture, mip_level: level as u32, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-                data,
-                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * 4), rows_per_image: Some(height) },
-                wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
-            );
-            bytes += data.len() as u64;
-        }
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("ui picture"),
-            layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&texture.create_view(&Default::default())) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-            ],
-        });
-        Picture { group, bytes, used: self.turn }
     }
 }
 

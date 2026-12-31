@@ -2,7 +2,7 @@
 use std::{sync::LazyLock, time::{Duration, Instant}};
 
 use super::App;
-use crate::{R, application, host::HostLoop, pace::Ticking};
+use crate::{R, application, frame_log::{self, Frame}, host::HostLoop, pace::Ticking};
 
 /// What comes of a frame the player tried to draw.
 enum Drawn {
@@ -43,7 +43,8 @@ impl App {
         let ticking = Instant::now();
         let ran = self.run_ticks(steps, measured)?;
         let ticked = Instant::now();
-        if steps > 0 && !self.game.snapshot().application.quit_requested && self.lanes.go_beside() {
+        let beside = steps > 0 && !self.game.snapshot().application.quit_requested && self.lanes.go_beside();
+        if beside {
             self.begin_tick(true)?;
         } else if !self.game.is_ticking() {
             self.sync_pictures()?;
@@ -58,7 +59,23 @@ impl App {
             self.lanes.worked(ran, ticked.elapsed().saturating_sub(waited));
         }
         self.note_slow_frame(steps, waited, [ticking, ticked, loaded, sounded]);
+        self.log_frame(Frame {
+            interval: elapsed, waited, rules: ran, beside,
+            tick_wait: ticked - ticking, pictures: loaded - ticked, sound: sounded - loaded, draw: sounded.elapsed(),
+            ..Default::default()
+        })?;
         Ok(drawn)
+    }
+
+    /// `--frame-log`: writes the frame down with what the game and the renderer say of it.
+    pub(super) fn log_frame(&mut self, frame: Frame) -> R<()> {
+        let Some(log) = &mut self.frame_log else { return Ok(()) };
+        let snapshot = self.game.snapshot();
+        let (frame, mark) = (Frame { frame: snapshot.frame, heap: self.game.heap(), rules_worked: self.game.rules_worked(), gpu_ms: self.telemetry.gpu_ms(), ..frame }, snapshot.observations.get(frame_log::MARK));
+        match self.display.as_ref().map(|display| &display.renderer) {
+            Some(renderer) => log.write(&Frame { draws: renderer.counts().draws, ..frame }, mark, renderer.cpu_phases(), renderer.waited_for()),
+            None => log.write(&frame, mark, std::iter::empty(), &[]),
+        }
     }
 
     /// How long the last drawing waited for the display, which is not work.

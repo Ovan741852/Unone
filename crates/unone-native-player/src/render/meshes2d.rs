@@ -115,7 +115,12 @@ impl Meshes2d {
     /// not wait for its own.
     pub(super) fn prepare(&mut self, s: &WorldSnapshot, drawn: &BTreeMap<String, Geometry3D>, frame: &mut Frame<'_>) -> R<()> {
         self.meshes.retain(|id, _| drawn.contains_key(id));
-        frame.programs.build_ahead(&wanted(drawn.values(), s))
+        let wanted = wanted(drawn.values(), s);
+        frame.programs.build_ahead(&wanted)?;
+        if let Some(shaded) = wanted.iter().find(|wanted| wanted.material.is_some()) {
+            frame.programs.build_others(&s.shader_materials, shaded.look.depth);
+        }
+        Ok(())
     }
 
     /// Uploads what changed of a mesh. None while a picture of it is still being downloaded, and when no copy is in sight.
@@ -128,7 +133,7 @@ impl Meshes2d {
         if !mesh.choose_copies(source, material, self.levels, frame) || pictures(source, material).any(|id| frame.textures.coming(id)) {
             return Ok(None);
         }
-        let pipeline = frame.programs.pipeline(&look(source), material)?;
+        let Some(pipeline) = frame.programs.pipeline(&look(source), material)? else { return Ok(None) };
         let picture = frame.textures.sampled(frame.gpu, source.texture.as_deref(), Sampling { filter: m.filter, address: m.address });
         let samplers = match material.filter(|material| !material.samplers.is_empty()) {
             Some(material) => Some(frame.textures.material_group(frame.gpu, material)?),

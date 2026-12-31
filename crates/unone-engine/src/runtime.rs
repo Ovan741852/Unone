@@ -184,6 +184,13 @@ impl EngineRuntime {
         self.script.heap_bytes()
     }
 
+    /// Every object the main Luau VM holds, as JSON, after its garbage was collected (scripts/heap-dump.mjs reads it).
+    /// None when the system has no room for it. It takes seconds for a large heap: for tools only.
+    pub fn heap_dump(&self) -> Option<String> {
+        self.script.lua().gc_collect().ok()?;
+        Some(self.script.lua().heap_dump().ok()?.to_json().to_owned())
+    }
+
     /// Name this project reports itself as.
     pub fn project_name(&self) -> &str {
         &self.config.name

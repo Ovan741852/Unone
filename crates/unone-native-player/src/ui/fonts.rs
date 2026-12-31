@@ -55,7 +55,7 @@ impl Fonts {
         let mut options = usvg::Options::default();
         options.image_href_resolver.resolve_string = Box::new(|_, _| None);
         let presentation: serde_json::Value =
-            serde_json::from_slice(package.get("content/presentation.json")?)
+            serde_json::from_slice(&package.get("content/presentation.json")?)
                 .map_err(|e| e.to_string())?;
         if let Some(path) = presentation["ui"]["font_source"].as_str() {
             load_font(&mut options, package, path, None)?;

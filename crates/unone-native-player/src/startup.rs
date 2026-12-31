@@ -28,7 +28,7 @@ pub(crate) struct Stopped {
 impl Stopped {
     pub(crate) fn new(package: &Package, message: &str) -> Self {
         let presentation = package.files.get("content/presentation.json").map(Vec::as_slice);
-        let look = Look::load(presentation, |path| package.get(path).map(<[u8]>::to_vec)).unwrap_or_else(|_| Look::unone());
+        let look = Look::load(presentation, |path| package.get(path).map(std::borrow::Cow::into_owned)).unwrap_or_else(|_| Look::unone());
         Self { screen: Screen::stopped(message), look, fonts: Fonts::load(), painter: Painter::default() }
     }
     pub(crate) fn draw(&mut self, renderer: &mut Renderer, window: &SharedWindow) -> R<()> {

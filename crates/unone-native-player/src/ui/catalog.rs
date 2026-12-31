@@ -1,16 +1,31 @@
 //! The pictures UI leaves draw: the package's image catalog and what the
-//! embedding app supplies, as data URIs with their sizes.
-use std::collections::{BTreeMap, BTreeSet};
+//! embedding app supplies, where each is read and its size.
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use base64::Engine;
 
 use super::{fonts::Fonts, svg::parse_static_svg};
-use crate::{Package, R, ktx2, recovery::{LeftOut, PictureErrors}};
+use crate::{Package, R, beside::{Beside, Job}, ktx2, package::{PackageFile, is_arriving}, recovery::{LeftOut, PictureErrors}};
 
-/// A picture as a data URI, and its size in pixels.
+/// A picture whose header was read, and its size in pixels.
 struct Held {
-    uri: String,
+    file: PackageFile,
+    mime: &'static str,
     size: (f64, f64),
+}
+
+const SVG: &str = "image/svg+xml";
+const KTX2: &str = "image/ktx2";
+
+impl Held {
+    fn uri(&self) -> R<String> {
+        let mut bytes = self.file.read()?;
+        let mut mime = self.mime;
+        if mime == KTX2 {
+            (bytes, mime) = (ktx2::to_png(&bytes)?, "image/png");
+        }
+        Ok(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+    }
 }
 
 /// The pictures here, those still to be read or downloaded, and those a
@@ -21,6 +36,8 @@ pub(super) struct Catalog {
     sources: BTreeMap<String, String>,
     /// Pictures of shown nodes that the app is still downloading.
     coming: BTreeSet<String>,
+    /// Reads them while the frames go on; None where a page is whole at once.
+    beside: Option<Beside<R<Seen>>>,
     /// Pictures that cannot be drawn: an error, or left out of a released game.
     left_out: LeftOut,
 }
@@ -54,9 +71,9 @@ fn picture_info(bytes: &[u8]) -> Option<(&'static str, (u32, u32))> {
 impl Catalog {
     /// The package's catalog; pictures that wait for their first use are only named.
     pub(super) fn new(package: &Package, fonts: &Fonts) -> R<Self> {
-        let assets: serde_json::Value = serde_json::from_slice(package.get("content/assets.json")?)
+        let assets: serde_json::Value = serde_json::from_slice(&package.get("content/assets.json")?)
             .map_err(|e| e.to_string())?;
-        let mut catalog = Self { held: BTreeMap::new(), sources: BTreeMap::new(), coming: BTreeSet::new(), left_out: Default::default() };
+        let mut catalog = Self { held: BTreeMap::new(), sources: BTreeMap::new(), coming: BTreeSet::new(), beside: None, left_out: Default::default() };
         for asset in assets["assets"]
             .as_array()
             .ok_or("UI_ASSET_MANIFEST_INVALID")?
@@ -69,7 +86,8 @@ impl Catalog {
             if package.on_demand.is_some() || Self::waits_for_use(package, source)? {
                 catalog.sources.insert(id.into(), source.into());
             } else {
-                catalog.read(package, fonts, id, source)?;
+                let seen = look(package.file(&format!("content/{source}"))?, id)?;
+                catalog.put(fonts, id, source, seen)?;
             }
         }
         Ok(catalog)
@@ -86,40 +104,71 @@ impl Catalog {
         if bytes.len() > HOST_IMAGE_MAX_BYTES || (held >= HOST_IMAGE_MAX && !self.held.contains_key(id)) { return false; }
         let Some((mime, (width, height))) = picture_info(bytes) else { return false };
         if width.max(height) > HOST_IMAGE_MAX_SIDE { return false; }
-        self.put(id, mime, (f64::from(width), f64::from(height)), bytes);
+        let file = PackageFile::Here(Arc::new(bytes.to_vec()));
+        self.held.insert(id.into(), Held { file, mime, size: (f64::from(width), f64::from(height)) });
         true
     }
 
-    fn put(&mut self, id: &str, mime: &str, size: (f64, f64), bytes: &[u8]) {
-        let uri = format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes));
-        self.held.insert(id.into(), Held { uri, size });
+    /// Hold what `look` saw. A file the UI cannot draw is skipped.
+    fn put(&mut self, fonts: &Fonts, id: &str, source: &str, seen: Seen) -> R<()> {
+        let held = match seen {
+            Seen::Picture(held) => held,
+            Seen::Text(bytes) if source.to_ascii_lowercase().ends_with(".svg") => {
+                let tree = parse_static_svg(&bytes, fonts.options(), "UI_SVG").map_err(|e| format!("{e}; asset={id}; source={source}"))?;
+                let size = (f64::from(tree.size().width()), f64::from(tree.size().height()));
+                Held { file: PackageFile::Here(Arc::new(bytes)), mime: SVG, size }
+            }
+            Seen::Text(_) | Seen::Nothing => return Ok(()),
+        };
+        self.held.insert(id.into(), held);
+        Ok(())
     }
 
-    /// Load an image catalog entry left for first use (on-demand packages).
-    pub(super) fn ensure(&mut self, package: &Package, fonts: &Fonts, id: &str) -> R<()> {
-        if let Some(source) = self.sources.get(id).cloned() {
-            if package.arriving(&format!("content/{source}")) {
-                self.coming.insert(id.into());
-                return Ok(());
+    /// Whether what is not here is read beside the frames, or at once.
+    pub(super) fn read_at_once(&mut self, at_once: bool) {
+        self.beside = (!at_once).then(|| Beside::many("unone-ui-files"));
+    }
+
+    /// Look at a picture left for its first use (on-demand packages). False while it is being read; one the app still
+    /// downloads is not waited for.
+    pub(super) fn ensure(&mut self, package: &Package, fonts: &Fonts, id: &str) -> R<bool> {
+        // `arrived` asks for those again.
+        if self.coming.contains(id) { return Ok(true); }
+        self.read(package, fonts, id)
+    }
+
+    fn read(&mut self, package: &Package, fonts: &Fonts, id: &str) -> R<bool> {
+        let Some(source) = self.sources.get(id).cloned() else { return Ok(true) };
+        let file = || package.file(&format!("content/{source}"));
+        let seen = match self.beside.as_mut().filter(|beside| beside.available()) {
+            None => file().and_then(|file| look(file, id)),
+            Some(beside) => {
+                let job = || file().map(|file| { let id = id.to_owned(); Box::new(move || look(file, &id)) as Job<_> });
+                match beside.take(id, job).transpose() {
+                    None => return Ok(false),
+                    Some(seen) => seen.and_then(|seen| seen),
+                }
             }
-            self.coming.remove(id);
-            // A file that cannot be read is told once, not again with every page.
-            self.sources.remove(id);
-            self.read(package, fonts, id, &source)?;
+        };
+        if seen.as_ref().is_err_and(|error| is_arriving(error)) {
+            self.coming.insert(id.into());
+            return Ok(true);
         }
-        Ok(())
+        self.coming.remove(id);
+        // A file that cannot be read is told once, not again with every page.
+        self.sources.remove(id);
+        self.put(fonts, id, &source, seen?)?;
+        Ok(true)
     }
 
     /// The pictures shown nodes lack that the app has downloaded since, now readable.
     pub(super) fn arrived(&mut self, package: &Package, fonts: &Fonts) -> R<Vec<String>> {
-        let here: Vec<String> = self.coming.iter()
-            .filter(|id| self.sources.get(*id).is_none_or(|source| !package.arriving(&format!("content/{source}"))))
-            .cloned().collect();
-        for id in &here {
-            let read = self.ensure(package, fonts, id);
+        let coming = self.coming.clone();
+        for id in &coming {
+            let read = self.read(package, fonts, id);
             self.leave_out(read)?;
         }
-        Ok(here)
+        Ok(coming.difference(&self.coming).cloned().collect())
     }
 
     /// The files `arrived` waits for.
@@ -128,14 +177,18 @@ impl Catalog {
         self.coming.iter().filter_map(|id| self.sources.get(id)).map(|source| format!("content/{source}")).collect()
     }
 
-    /// Whether the app still has to supply or download this picture; a node shows nothing of it until then.
+    /// Whether this picture is still to be read, downloaded or supplied; a node shows nothing of it until then.
     pub(super) fn on_its_way(&self, id: &str) -> bool {
-        !self.held.contains_key(id) && (id.starts_with(HOST_IMAGE) || self.coming.contains(id))
+        !self.held.contains_key(id) && (id.starts_with(HOST_IMAGE) || self.sources.contains_key(id))
     }
 
-    /// The picture as a data URI, when it is here.
-    pub(super) fn uri(&self, asset: &str) -> Option<&str> {
-        self.held.get(asset).map(|held| held.uri.as_str())
+    /// Where the pixels of a picture that is here are read.
+    pub(super) fn file(&self, asset: &str) -> Option<&PackageFile> {
+        self.held.get(asset).map(|held| &held.file)
+    }
+
+    pub(super) fn is_svg(&self, asset: &str) -> bool {
+        self.held.get(asset).is_some_and(|held| held.mime == SVG)
     }
 
     /// The size in pixels of a picture that is here.
@@ -144,14 +197,14 @@ impl Catalog {
     }
 
     /// The data URI and size of a picture that has to be here, or None for one to leave out.
-    pub(super) fn picture(&self, asset: &str) -> R<Option<(&str, (f64, f64))>> {
-        self.leave_out(self.held.get(asset).map(|held| (held.uri.as_str(), held.size)).ok_or_else(|| format!("UI_IMAGE_UNAVAILABLE: {asset}; native UI accepts PNG, JPEG, WebP, KTX2 or self-contained static SVG")))
+    pub(super) fn picture(&self, asset: &str) -> R<Option<(String, (f64, f64))>> {
+        self.leave_out(self.held.get(asset).map(|held| Ok((held.uri()?, held.size))).unwrap_or_else(|| Err(format!("UI_IMAGE_UNAVAILABLE: {asset}; native UI accepts PNG, JPEG, WebP, KTX2 or self-contained static SVG"))))
     }
 
     /// Whether an image is read only when the UI first shows it: a KTX2 file is
     /// made for the GPU, and turning a world texture into pixels here is wasted.
     pub(super) fn waits_for_use(package: &Package, source: &str) -> R<bool> {
-        Ok(ktx2::is_ktx2(package.get(&format!("content/{source}"))?))
+        Ok(ktx2::is_ktx2(&package.get(&format!("content/{source}"))?))
     }
 
     /// The value, or None for a picture that cannot be drawn and that a lenient game goes on without.
@@ -175,34 +228,33 @@ impl Catalog {
     pub(super) fn forget_coming(&mut self) {
         self.coming.clear();
     }
+}
 
-    /// Catalog one texture as a data URI with its size. PNG, JPEG, WebP, KTX2
-    /// and static SVG are drawable; other formats and unreadable photos are skipped.
-    fn read(&mut self, package: &Package, fonts: &Fonts, id: &str, source: &str) -> R<()> {
-        let bytes = package.get(&format!("content/{source}"))?;
-        let decoded = if ktx2::is_ktx2(bytes) { Some(ktx2::to_png(bytes).map_err(|e| format!("{e}; asset={id}"))?) } else { None };
-        let bytes = decoded.as_deref().unwrap_or(bytes);
-        let (mime, size) = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-            let reader = png::Decoder::new(std::io::Cursor::new(bytes))
-                .read_info()
-                .map_err(|e| format!("UI_IMAGE_INVALID: asset={id}; {e}"))?;
-            ("image/png", (f64::from(reader.info().width), f64::from(reader.info().height)))
-        } else if let Some((format, mime)) = photo_format(bytes) {
-            let reader = image::ImageReader::with_format(std::io::Cursor::new(bytes), format);
-            // This catalog includes world textures too. An unreadable JPEG or
-            // WebP is unavailable to UI nodes without blocking unrelated UI.
-            let Ok((width, height)) = reader.into_dimensions() else { return Ok(()) };
-            (mime, (f64::from(width), f64::from(height)))
-        } else if source.to_ascii_lowercase().ends_with(".svg") {
-            let tree = parse_static_svg(bytes, fonts.options(), "UI_SVG")
-                .map_err(|e| format!("{e}; asset={id}; source={source}"))?;
-            ("image/svg+xml", (f64::from(tree.size().width()), f64::from(tree.size().height())))
-        } else {
-            return Ok(());
-        };
-        self.put(id, mime, size, bytes);
-        Ok(())
-    }
+/// What a file turned out to be.
+enum Seen {
+    Picture(Held),
+    /// It may be an SVG, which only the thread with the fonts can measure.
+    Text(Vec<u8>),
+    Nothing,
+}
+
+/// See how large a picture is, on any thread. PNG, JPEG, WebP, KTX2 and static SVG are drawable.
+fn look(file: PackageFile, id: &str) -> R<Seen> {
+    let bytes = file.read()?;
+    let (mime, (width, height)) = if ktx2::is_ktx2(&bytes) {
+        (KTX2, ktx2::dimensions(&bytes).map_err(|e| format!("{e}; asset={id}"))?)
+    } else if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        let reader = png::Decoder::new(std::io::Cursor::new(&bytes)).read_info().map_err(|e| format!("UI_IMAGE_INVALID: asset={id}; {e}"))?;
+        ("image/png", (reader.info().width, reader.info().height))
+    } else if let Some((format, mime)) = photo_format(&bytes) {
+        // This catalog includes world textures too. An unreadable JPEG or
+        // WebP is unavailable to UI nodes without blocking unrelated UI.
+        let Ok(size) = image::ImageReader::with_format(std::io::Cursor::new(&bytes), format).into_dimensions() else { return Ok(Seen::Nothing) };
+        (mime, size)
+    } else {
+        return Ok(Seen::Text(bytes));
+    };
+    Ok(Seen::Picture(Held { file, mime, size: (f64::from(width), f64::from(height)) }))
 }
 
 #[cfg(test)]

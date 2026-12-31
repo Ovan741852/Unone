@@ -84,7 +84,7 @@ mod data_assets;
 mod lighting;
 pub mod material;
 mod render_pipeline;
-pub use data_assets::{BUILTIN_DATA_LOADERS, DataAssetDecl, DataAssetReceipt, FILE_ARRIVING};
+pub use data_assets::{BUILTIN_DATA_LOADERS, DataAssetDecl, DataAssetReceipt, DataFile, FILE_ARRIVING};
 pub use lighting::{
     AmbientLight, Environment, HemisphereLight, Lighting, MAX_POINT_LIGHTS, PointLight, SHADOW_MAP_SIZES, Shadows, SunLight,
 };

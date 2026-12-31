@@ -156,7 +156,25 @@ impl DeferredAssets {
     }
 }
 
-type Reader = Box<dyn FnMut(&str) -> Result<Vec<u8>, String>>;
+/// A file a native host read for a request, with the hash its receipt tells.
+pub struct DataFile {
+    bytes: Vec<u8>,
+    sha256: String,
+}
+
+impl DataFile {
+    pub fn new(bytes: Vec<u8>) -> Self {
+        let sha256 = format!("{:x}", Sha256::digest(&bytes));
+        Self { bytes, sha256 }
+    }
+
+    /// For a host that already found the bytes to have this hash.
+    pub fn verified(bytes: Vec<u8>, sha256: String) -> Self {
+        Self { bytes, sha256 }
+    }
+}
+
+type Reader = Box<dyn FnMut(&str) -> Result<DataFile, String>>;
 /// Host-owned read policy. The in-memory/WASM runtime has no implicit filesystem reader.
 #[derive(Default)]
 pub(crate) struct DataReader(pub(super) Option<Reader>);
@@ -223,25 +241,28 @@ impl super::DataAssets {
         let mut changes = Vec::new();
         let pending = Rc::clone(&self.deferred.pending);
         for (&request, id) in pending.iter() {
-            let Some(bytes) = self.native_bytes(id, request) else { continue };
-            receipts.push(match &bytes {
-                Some(raw) => DataAssetReceipt::Ready { id: id.clone(), request, sha256: format!("{:x}", Sha256::digest(raw.as_slice())) },
-                None => DataAssetReceipt::Failed { id: id.clone(), request },
+            let Some(file) = self.native_file(id, request) else { continue };
+            let bytes = file.map(|DataFile { bytes, sha256 }| {
+                receipts.push(DataAssetReceipt::Ready { id: id.clone(), request, sha256 });
+                Rc::new(bytes)
             });
+            if bytes.is_none() {
+                receipts.push(DataAssetReceipt::Failed { id: id.clone(), request });
+            }
             changes.push((id.clone(), request, bytes));
         }
         (receipts, changes)
     }
 
-    /// What the native reader says of a request: its bytes, Some(None) when they cannot be read, None while the file is on its way.
-    fn native_bytes(&mut self, id: &str, request: u32) -> Option<Option<Rc<Vec<u8>>>> {
-        if self.deferred.staged.contains_key(&request) {
-            return Some(self.request_bytes(id, request));
+    /// What the native reader says of a request: its file, Some(None) when it cannot be read, None while it is on its way.
+    fn native_file(&mut self, id: &str, request: u32) -> Option<Option<DataFile>> {
+        if let Some(staged) = self.deferred.staged.get(&request) {
+            return Some(Some(DataFile::new(staged.to_vec())));
         }
         let read = self.decls.get(id).zip(self.reader.0.as_mut()).map(|(decl, read)| read(&decl.source));
         match read {
             Some(Err(error)) if error.starts_with(super::FILE_ARRIVING) => None,
-            read => Some(read.and_then(Result::ok).map(Rc::new)),
+            read => Some(read.and_then(Result::ok)),
         }
     }
 
@@ -251,7 +272,7 @@ impl super::DataAssets {
             return Some(bytes.clone());
         }
         let path = &self.decls.get(id)?.source;
-        self.reader.0.as_mut()?(path).ok().map(Rc::new)
+        self.reader.0.as_mut()?(path).ok().map(|file| Rc::new(file.bytes))
     }
 }
 

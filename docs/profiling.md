@@ -1240,9 +1240,75 @@ With a recorded input, `--fixed-tick` or a tool that wants the same run every ti
 stays `inline` unless told. The report's `rules` says which it was (`mode`) and how
 many frames had a tick beside them (`frames_beside`).
 
-Words with nothing behind or around them are drawn once at full strength, and the
-GPU fades them: numbers that fade away in a fight cost a picture each, not one for
-every step of the fade.
+### What the native player does beside the frames
+
+A frame of a running game waits for none of these; what is not ready is shown some
+frames later, and the picture before stays until then.
+
+- **Letters.** Each letter of a face and size is painted once into a page on the GPU
+  and drawn as a small quad from there. New words cost a quad for each letter, and
+  another colour or strength costs nothing: a number that counts or fades in a fight
+  paints no picture. When the page is full, a new one is filled with what is shown and
+  takes its place. Words with a box behind or around them, and emoji, keep a picture
+  of their own.
+- **UI pictures** are read, decoded, given their smaller sizes and put into GPU memory
+  on a thread of their own. A new page takes the place of the old one when all of it
+  is there, after half a second at the latest.
+- **Data files** marked `on_demand` and **music** are read when they are first asked
+  for, and none of them is kept in the package afterwards: the game holds what it made
+  of them. A sound effect is read in the frame that plays it first.
+- **Saves** are written by their own thread, the newest one only when several wait.
+- **Shader programs** and world pictures: see [3D geometry](geometry3d.md#shader-programs).
+
+In a tool run (a recorded input, `--headless`, `--frames N`) without `--live-resources`
+all of this happens at once, in the frame that asks, so the run repeats exactly.
+
+### Every frame of a long run
+
+An average, a p95 or a p99 hides the one frame in five hundred that a player feels.
+`--frame-log <file.tsv>` writes a line for every frame, and `scripts/frame-log.mjs`
+tells of each late one what took its time:
+
+```sh
+unone-native-player --root game --input-sequence none.json --live-resources --fixed-tick \
+  --warmup 0 --prewarm-ticks 0 --frames 440000 --offscreen --pixel-ratio 3 \
+  --width 2778 --height 1284 --frame-log run.tsv
+node scripts/frame-log.mjs run.tsv --cpu 2 --gpu 4 --list 40
+```
+
+| Column | Meaning |
+|---|---|
+| `interval_ms`, `work_ms`, `waited_ms` | Since the frame before; this frame's own time; the wait for the display besides |
+| `rules_ms`, `tick_wait_ms` | The ticks this frame shows; how long the drawing stood waiting for them |
+| `pictures_ms`, `sound_ms`, `draw_ms` | World pictures, sounds, everything the renderer did |
+| `worked_ms`, `rules_worked_ms` | What the processor really worked for the drawing thread and for the tick |
+| `gpu_ms` | With `--gpu-times`, where the adapter can |
+| `heap_bytes`, `gpu_bytes`, `draws` | The scripts' memory, GPU memory (Apple only), draw calls |
+| `mark` | The game's observation `frame_mark`, when it changed |
+| `phases` | The renderer's phases over 0.3 ms, and `built:` with the materials a frame stood still for |
+
+- `--cpu 2 --gpu 4` asks what a machine would show whose processor is two times and
+  whose GPU four times slower: roughly an iPhone, from a Mac with an M4.
+- A late frame is `disturbed` when the time on the clock is not the time worked: another
+  program had the processor. Run it again before looking for it in the game.
+- The rounds come from the mark. A game that plays itself sets
+  `api.observation.set("frame_mark", "round 3 fight")`; then the first table has the
+  heap, its collections and the GPU memory of each round beside the ones before.
+
+### What a round leaves behind
+
+A heap that ends each round higher than the last is not yet a leak: a game keeps what it
+has seen once. Compare what is left right after a full collection. `--heap-dumps
+<new-directory>` writes that whenever the number after `round` in `frame_mark` changes,
+and `scripts/heap-dump.mjs` tells what holds it, or what grew between two rounds:
+
+```sh
+node scripts/heap-dump.mjs heap/round-2.json heap/round-5.json --depth 4 --list 40
+```
+
+It counts each thing for the first place it is reached from. The process itself is
+larger than the heap: read its size beside the run (`ps -o rss`, on macOS
+`top -l 1 -stats mem`), after the first round, for the first one fills the caches.
 
 ## Native Sprite renderer measurements
 

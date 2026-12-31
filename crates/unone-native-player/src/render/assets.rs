@@ -6,7 +6,7 @@ use super::R;
 
 /// content/assets.json's asset list.
 pub(super) fn read_manifest(package: &Package) -> R<Vec<serde_json::Value>> {
-    let mut manifest: serde_json::Value = serde_json::from_slice(package.get("content/assets.json")?)
+    let mut manifest: serde_json::Value = serde_json::from_slice(&package.get("content/assets.json")?)
         .map_err(|e| e.to_string())?;
     match manifest.get_mut("assets").map(serde_json::Value::take) {
         Some(serde_json::Value::Array(assets)) => Ok(assets),

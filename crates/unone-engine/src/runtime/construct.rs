@@ -77,7 +77,7 @@ impl Blueprint {
             let root = paths.root.clone();
             data_assets.set_reader(move |source| {
                 let file = crate::project_paths::resolve_project_path(&root, source).map_err(|e| e.explanation)?;
-                std::fs::read(file).map_err(|e| e.to_string())
+                std::fs::read(file).map(crate::DataFile::new).map_err(|e| e.to_string())
             });
         }
         let contents = Contents {

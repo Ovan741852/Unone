@@ -27,6 +27,7 @@ resvg = "0.48"
 roxmltree = "0.21"
 unicode-segmentation = "1.13"
 unicode-script = "0.5"
+skrifa = "0.44"
 rodio = "0.22.2"
 [dev-dependencies]
 naga = { version = "30.0.1", features = ["wgsl-in"] }

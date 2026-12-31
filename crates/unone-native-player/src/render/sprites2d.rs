@@ -6,7 +6,7 @@ use wgpu::util::DeviceExt;
 
 use unone_engine::WorldSnapshot;
 
-use super::{Gpu, R, Stats, stats::Phase, programs::{Programs, depth_state}, textures::{TextureResidency, Textures}};
+use super::{Gpu, R, Stats, stats::Phase, program_builder::depth_state, programs::Programs, textures::{TextureResidency, Textures}};
 
 /// A run of sprites, with the pipeline and uniforms of its shader material.
 pub(super) struct SpriteDraw {

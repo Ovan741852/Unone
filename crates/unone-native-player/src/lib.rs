@@ -2,6 +2,8 @@
 mod lod;
 mod application;
 mod asset_groups;
+mod beside;
+mod staging;
 mod keyboard;
 mod lanes;
 mod mouse;
@@ -27,13 +29,16 @@ mod telemetry;
 #[cfg(test)]
 mod tests;
 mod system_fonts;
+mod thread_time;
 mod ui;
 mod host;
 mod app;
 mod describe;
 mod captures;
 mod controls;
+mod frame_log;
 mod game;
+mod heap_dumps;
 mod pace;
 mod package;
 #[cfg(any(embedded, test))]

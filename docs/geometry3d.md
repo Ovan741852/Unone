@@ -370,7 +370,13 @@ as fit 4 ms and one at least: a 1024×1024 picture takes 6 to 8 ms, and a scene
 that opens with a dozen would hold one frame for 100 ms. A mesh whose picture
 waits its turn is not drawn yet, as while the picture loads.
 
-A mesh drawn before its shader is ready still waits, as does everything on a
+The native player builds programs on threads beside the frames as well. Once a
+game runs, an additive or transparent mesh is left out until its program is
+ready, some frames later the first time; ground and people, whose place would
+be a hole, are waited for. Build theirs early, with a small mesh while loading.
+Tool runs wait for every one.
+
+In the Web player a mesh drawn before its shader is ready still waits, as does everything on a
 browser without `KHR_parallel_shader_compile`. A shader that fails to compile
 is reported when a mesh draws it, not while it is prepared. Renderer
 diagnostics count the programs ready for the current scene and output in

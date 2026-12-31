@@ -34,6 +34,10 @@ pub(crate) struct Settings {
     pub(crate) offscreen: bool,
     /// `--pixel-ratio`: physical pixels of a point there; 1 unless said.
     pub(crate) pixel_ratio: Option<f64>,
+    /// `--frame-log`: a file that gets a line for every frame.
+    pub(crate) frame_log: Option<PathBuf>,
+    /// `--heap-dumps`: a folder that gets what the scripts hold after every round.
+    pub(crate) heap_dumps: Option<PathBuf>,
     pub(crate) disable_lod: bool,
     /// `--rules auto|beside|inline`: whether a tick runs beside the drawing.
     pub(crate) rules: Mode,
@@ -60,6 +64,8 @@ impl Settings {
             }
             "--error-policy" => self.error_policy = Some(v.to_owned()),
             "--rules" => self.rules = Mode::parse(v).ok_or("INVALID_RULES: use auto, beside or inline")?,
+            "--heap-dumps" => self.heap_dumps = Some(PathBuf::from(v)),
+            "--frame-log" => self.frame_log = Some(PathBuf::from(v)),
             "--save" => self.save = Some(PathBuf::from(v)),
             "--input-sequence" => self.input_sequence = Some(PathBuf::from(v)),
             "--width" | "--height" => {
@@ -102,6 +108,11 @@ impl Settings {
             return Err("CAPTURE_REQUIRES_LIMIT: set --frames or --seconds".into());
         }
         Ok(())
+    }
+
+    /// Whether what is not ready yet comes a moment later instead of halting the frames: a player looks on.
+    pub(crate) fn goes_on_beside(&self) -> bool {
+        self.live_resources || !tool_run(self)
     }
 
     /// The first window's size: the one asked for, else 1280 x 720.
@@ -175,7 +186,7 @@ pub(crate) fn windows_gpu_memory(presentation: &Value) -> R<WindowsGpuMemory> {
 const WITH_VALUE: &[&str] = &[
     "--seconds", "--capture-dir", "--root", "--frames", "--warmup", "--seed", "--report", "--prewarm-ticks",
     "--width", "--height", "--input-sequence", "--spatial-backend", "--save", "--error-policy",
-    "--pixel-ratio", "--capture-frame", "--rules",
+    "--pixel-ratio", "--capture-frame", "--rules", "--frame-log", "--heap-dumps",
 ];
 
 /// Parse the desktop command line. `root` is the package directory unless

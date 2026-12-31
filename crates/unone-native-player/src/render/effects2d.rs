@@ -180,7 +180,7 @@ impl Effects2d {
         let [first, count] = [self.members[2 * part.kind] as u32, self.members[2 * part.kind + 1] as u32];
         let m = &part.definition.material;
         let Wanted { look, material, .. } = program(part.defines, &part.definition, s, true)?;
-        let pipeline = frame.programs.pipeline(&look, material)?;
+        let Some(pipeline) = frame.programs.pipeline(&look, material)? else { return Ok(None) };
         let texture = part.definition.texture.as_deref();
         if texture.is_some_and(|id| frame.textures.coming(id)) {
             return Ok(None);
