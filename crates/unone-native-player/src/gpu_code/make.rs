@@ -201,11 +201,12 @@ mod tests {
         let stages = [mesh_vertex("engine", None), mesh_fragment("engine", None, false)];
         let of_material = [&first, &draw, &second];
         device.glsl("material", stages.each_ref(), &of_material).unwrap();
+        crate::startup::build(&device, wgpu::TextureFormat::Rgba8Unorm);
 
         let collected = code.collected();
         assert_eq!(*collected.skipped.lock().unwrap(), [""; 0]);
         let texts = std::mem::take(&mut *collected.texts.lock().unwrap());
-        assert_eq!(texts.len(), 3);
+        assert_eq!(texts.len(), 4);
         let own = &texts[&key("wgsl", OWN, &groups).unwrap()];
         assert_eq!(own.functions, ["vs", "fs"], "what reads a group this pipeline does not have is none of its functions");
         let fragment = own.text.split("fragment ").nth(1).unwrap();

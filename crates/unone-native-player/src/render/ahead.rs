@@ -123,13 +123,17 @@ mod building {
             }
             ready.device = Some(device.clone());
             drop(ready);
+            let for_all = package.code.is_making();
+            if for_all {
+                crate::startup::build(&device.device, VIEW_FORMAT); // every player begins with it
+            }
             if bright.is_some() {
                 // The post chain's do not depend on what the game shows: built while it starts. Without a thread to spare
                 // the player builds them.
                 let build = move || drop(device.programs.post(&device.device, format, VIEW_FORMAT));
                 let _ = std::thread::Builder::new().name("unone-program".into()).spawn(build);
             }
-            Ok(Some(Self { builder, turn, for_all: package.code.is_making() }))
+            Ok(Some(Self { builder, turn, for_all }))
         }
 
         /// Whether the game need not run on: a player opened it, or another is made ready.

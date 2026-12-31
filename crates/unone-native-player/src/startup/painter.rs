@@ -75,6 +75,9 @@ pub(super) enum Shown {
 }
 
 impl Painter {
+    pub(super) fn new(device: &GpuDevice, format: wgpu::TextureFormat) -> Self {
+        Self { gpu: Some(PainterGpu::new(device, format)) }
+    }
     /// Drop startup-only GPU objects once the device or startup screen is retired.
     pub(super) fn reset(&mut self) { self.gpu = None; }
     pub(super) fn draw(&mut self, target: Target<'_>, scale: f64, screen: &Screen, look: &Look, fonts: &mut Fonts) -> R<Shown> {

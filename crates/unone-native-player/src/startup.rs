@@ -9,7 +9,7 @@ mod painter;
 mod screen;
 
 use crate::render::{Gpu, Renderer, ahead};
-use crate::{App, Package, PackageLoader, R, Settings, gpu_code::ReadyCode, save};
+use crate::{App, Package, PackageLoader, R, Settings, gpu_code::{GpuDevice, ReadyCode}, save};
 use painter::{Painter, Shown};
 use screen::{Fonts, Look, Screen, read_presentation};
 use std::{path::PathBuf, time::{Duration, Instant}};
@@ -35,6 +35,11 @@ impl Stopped {
         let shown = self.painter.draw(renderer.target(), window.scale_factor(), &self.screen, &self.look, &mut self.fonts)?;
         redraw_if_skipped(shown, || renderer.recreate_surface(), || window.request_redraw())
     }
+}
+
+/// Builds what the screen is drawn with, where nobody sees it: for the code that is made ready for players (gpu_code/make.rs).
+pub(crate) fn build(device: &GpuDevice, format: wgpu::TextureFormat) {
+    Painter::new(device, format);
 }
 
 /// After a startup or error screen frame: make a lost surface again with
