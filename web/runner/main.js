@@ -499,7 +499,7 @@ async function openRenderer() {
 async function openAudio() {
   audioState = await createAudioPlayback({
     assetManifest,
-    config: activePackage?.config,
+    categories: activePackage?.config?.audio?.categories,
     projectRoot,
     loadAssetBytes: (asset) => {
       if (generationState && bundleManifest) {

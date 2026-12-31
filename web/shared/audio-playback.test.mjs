@@ -50,6 +50,25 @@ async function playback(assets, loads = []) {
 const started = (context) => context.log.filter((entry) => entry.started).map((entry) => entry.started);
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+test("a category is as loud as the project declares it, until the game sets it", async () => {
+  const levels = [];
+  const context = fakeContext();
+  const makeGain = context.createGain;
+  context.createGain = () => { const node = makeGain(); levels.push(node.gain); return node; };
+  const state = await createAudioPlayback({
+    assetManifest: { assets: [{ id: "a", kind: "audio", source: "a.wav", encoding: wav }] },
+    categories: { sfx: { volume: 0.25 } },
+    audioContextFactory: () => context,
+    loadAssetBytes: async () => new Uint8Array(4),
+  });
+  await state.settled;
+  const play = (frame, handle) => ({ frame, audio_events: [{ kind: "play", asset: "a", handle, volume: 1, speed: 1, category: "sfx" }] });
+  state.sync(play(1, "h1"));
+  assert.equal(levels.at(-1).value, 0.25);
+  state.sync({ ...play(2, "h2"), audio_mix: { master: 1, categories: { sfx: 0.5 } } });
+  assert.equal(levels.at(-1).value, 0.5);
+});
+
 test("an on-demand asset is not decoded until something plays it", async () => {
   const loads = [];
   const { state, context } = await playback([

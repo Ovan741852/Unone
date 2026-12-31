@@ -328,7 +328,7 @@ async function waitForFiles(everyFile,{project}){
 /** Sounds arrive after `firstFrame`, once the game is on screen; one asked for early plays when it is there. */
 async function openAudio({project},everyFile,firstFrame){
  startupScreen.start('audio');
- audio=await createAudioPlayback({after:everyFile?null:firstFrame,assetManifest:manifest,config:project.config.audio,projectRoot:new URL(contentUrl('')),
+ audio=await createAudioPlayback({after:everyFile?null:firstFrame,assetManifest:manifest,categories:project.config.audio?.categories,projectRoot:new URL(contentUrl('')),
   fetchImpl:packs?.fetch,urgent:packs?.urgent,loadAssetBytes:everyFile?asset=>everyFile.sound(asset):null,grouped:Object.values(plan?.sounds??{}).flat()});
  audio?.settled.then(()=>{const failures=audio?.report().failures??[];if(failures.length)console.error('AUDIO_LOAD_FAILED: '+failures.join('; '));});
  if(stopped.signal.aborted){const retiring=audio;audio=null;retiring?.dispose();}

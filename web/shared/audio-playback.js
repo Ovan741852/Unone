@@ -302,10 +302,11 @@ function followVisibility(context, visible, fail) {
  * group is held (`holdSounds`) or when they first play, not at the start.
  * `after`: a promise the other sounds wait for, so that they do not share the line with what the first frame needs.
  * One that plays before that is fetched at once.
+ * `categories`: `audio.categories` of the project, whose volumes hold until the game sets others.
  */
 export async function createAudioPlayback({
   assetManifest = null,
-  config = null,
+  categories = {},
   loadAssetBytes = null,
   projectRoot = null,
   fetchImpl = globalThis.fetch,
@@ -334,7 +335,7 @@ export async function createAudioPlayback({
   }
 
   const declaredLevels = Object.fromEntries(
-    Object.entries(config?.audio?.categories ?? {}).map(([name, rules]) => [name, rules?.volume ?? 1])
+    Object.entries(categories ?? {}).map(([name, rules]) => [name, rules?.volume ?? 1])
   );
   const failures = [];
   const fail = (message) => { if (!failures.includes(message)) failures.push(message); };
