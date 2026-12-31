@@ -12,6 +12,7 @@ use super::{
     bindings::build_api,
     cells::ApiState,
     script_diagnostic,
+    script_heap::ScriptHeap,
     script_modules::{ScriptModules, install_require},
 };
 #[cfg(feature = "dev-tools")]
@@ -32,6 +33,7 @@ pub(super) struct Script {
     api: Table,
     update: Function,
     state_hooks: Option<(Function, Function)>,
+    heap: ScriptHeap,
     #[cfg(feature = "dev-tools")]
     limit: std::num::NonZeroU32,
 }
@@ -67,6 +69,7 @@ impl Script {
             .create_function(|_, _: ()| Ok(()))
             .map_err(|err| Box::new(Diagnostic::error("ENGINE_INIT_FAILED", "Unable to initialize the Luau runtime", err.to_string())))?;
         Ok(Script {
+            heap: ScriptHeap::of(&lua),
             lua,
             api,
             update,
@@ -96,7 +99,7 @@ impl Script {
             game.start.call::<()>(self.api.clone())
         })
         .map_err(|error| Box::new(script_diagnostic(paths, error.to_string())))?;
-        startup.luau_heap_after_start_bytes = self.heap_bytes();
+        startup.luau_heap_after_start_bytes = self.heap.bytes();
         (self.update, self.state_hooks) = (game.update, game.state_hooks);
         Ok(())
     }
@@ -109,8 +112,8 @@ impl Script {
         &self.api
     }
 
-    pub(super) fn heap_bytes(&self) -> usize {
-        self.lua.used_memory()
+    pub(super) fn heap(&self) -> &ScriptHeap {
+        &self.heap
     }
 
     /// Watches what the script runs until the guard drops; `what` names it in
@@ -128,7 +131,7 @@ impl Script {
     /// `Game.update(api, dt)`. The frame watches it together with the job
     /// callbacks that run before it.
     pub(super) fn update(&self) -> mlua::Result<()> {
-        self.update.call((self.api.clone(), FIXED_DT))
+        self.heap.in_tick(|| self.update.call((self.api.clone(), FIXED_DT)))
     }
 
     pub(super) fn has_state_hooks(&self) -> bool {
@@ -204,7 +207,7 @@ impl Candidate {
             on_reload.call::<()>(api.clone()).map_err(|error| failed(error.to_string()))?;
         }
         time.commit().map_err(failed)?;
-        Ok(Script { lua, api, update, state_hooks, limit })
+        Ok(Script { heap: ScriptHeap::of(&lua), lua, api, update, state_hooks, limit })
     }
 }
 

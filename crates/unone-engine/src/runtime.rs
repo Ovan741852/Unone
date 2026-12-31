@@ -18,6 +18,7 @@ mod construct;
 mod script;
 mod script_error;
 mod script_files;
+mod script_heap;
 mod script_load;
 mod script_modules;
 mod source_project;
@@ -84,6 +85,7 @@ pub use profile_marks::ProfileMarks;
 pub use replay_adapter::ReplayAdapter;
 pub use reports::{CheckReport, RunReport, TestCaseReport, TestFailure, TestSuiteReport, TraceEvent, TypeCheckReport};
 pub use rollback::Checkpoint;
+pub use script_heap::ScriptHeap;
 #[cfg(feature = "dev-tools")]
 pub use script_modules::read_from_disk as read_script_modules;
 pub use script_modules::{MAX_SCRIPT_MODULES, ScriptModuleSources};
@@ -181,17 +183,9 @@ impl EngineRuntime {
         self.cells.world.borrow().shader_materials.undeclared().messages()
     }
 
-    /// Bytes the main Luau VM holds right now, garbage not yet collected
-    /// included. Reading it never collects, so a host may read it every frame.
-    pub fn luau_heap_bytes(&self) -> usize {
-        self.script.heap_bytes()
-    }
-
-    /// Every object the main Luau VM holds, as JSON, after its garbage was collected (scripts/heap-dump.mjs reads it).
-    /// None when the system has no room for it. It takes seconds for a large heap: for tools only.
-    pub fn heap_dump(&self) -> Option<String> {
-        self.script.lua().gc_collect().ok()?;
-        Some(self.script.lua().heap_dump().ok()?.to_json().to_owned())
+    /// The memory of the scripts: how much it is, and collecting its garbage between ticks.
+    pub fn script_heap(&self) -> &ScriptHeap {
+        self.script.heap()
     }
 
     /// Name this project reports itself as.

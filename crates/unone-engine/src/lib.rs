@@ -240,7 +240,7 @@ pub use project::{
 pub use project::{AspectMode, DisplayConfig, PixelUnit};
 pub use project::{HOST_DATA_MAX_BYTES, HOST_DATA_MAX_CHANNELS, valid_host_data_channel};
 pub use runtime::{
-    CheckReport, Checkpoint, DataHost, EngineRuntime, HostTimeReading, JobsHost, MAX_SCRIPT_MODULES, ProfileMarks, RunReport,
+    CheckReport, Checkpoint, DataHost, EngineRuntime, HostTimeReading, JobsHost, MAX_SCRIPT_MODULES, ProfileMarks, RunReport, ScriptHeap,
     ScriptModuleSources, SourceProject, SpatialHost, SpatialTask, TestCaseReport, TestFailure, TestSuiteReport, TypeCheckReport,
     encode_observation, observation_digest,
 };

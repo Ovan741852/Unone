@@ -84,7 +84,7 @@ impl Game {
 
     /// Every object the scripts hold (`EngineRuntime::heap_dump`).
     pub(crate) fn heap_dump(&self) -> Option<String> {
-        self.rules.ask(|kernel| kernel.runtime.heap_dump())
+        self.rules.ask(|kernel| kernel.runtime.script_heap().dump())
     }
 
     /// See `Ticked::worked`.

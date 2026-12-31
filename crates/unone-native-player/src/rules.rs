@@ -4,7 +4,7 @@
 //!
 //! The runtime is made on that thread and never leaves it: its script VM and most of what it holds belong to one thread.
 use std::{
-    sync::mpsc::{Receiver, Sender, channel, sync_channel},
+    sync::mpsc::{Receiver, Sender, TryRecvError, channel, sync_channel},
     thread::JoinHandle,
     time::{Duration, Instant},
 };
@@ -62,9 +62,7 @@ impl Rules {
                 Err(error) => drop(tell.send(Err(error))),
                 Ok((mut kernel, told)) => {
                     let _ = tell.send(Ok(told));
-                    while let Ok(work) = asked.recv() {
-                        work(&mut kernel);
-                    }
+                    serve(&asked, &mut kernel);
                 }
             }
         }).map_err(|error| format!("NATIVE_RULES_THREAD_FAILED: {error}"))?;
@@ -114,6 +112,20 @@ impl Drop for Rules {
     }
 }
 
+/// Does what is asked, in order, until nobody can ask any more. While nothing is asked it collects the scripts' garbage,
+/// so that a tick need not; what is asked meanwhile waits for one small part of that.
+fn serve(asked: &Receiver<Work>, kernel: &mut Kernel) {
+    loop {
+        let next = match asked.try_recv() {
+            Err(TryRecvError::Empty) if kernel.runtime.script_heap().collect_a_little() => continue,
+            Err(TryRecvError::Empty) => asked.recv().ok(),
+            now => now.ok(),
+        };
+        let Some(work) = next else { return };
+        work(kernel);
+    }
+}
+
 fn tick(kernel: &mut Kernel, turn: &Turn) -> R<Ticked> {
     let (begun, worked) = (Instant::now(), thread_time());
     unone_engine::set_host_presenting(turn.presenting);
@@ -121,7 +133,7 @@ fn tick(kernel: &mut Kernel, turn: &Turn) -> R<Ticked> {
     if turn.keeps_save {
         kernel.save.persist(&kernel.runtime)?;
     }
-    Ok(Ticked { snapshot, took: begun.elapsed(), worked: thread_time().zip(worked).map(|(now, then)| now - then), heap: kernel.runtime.luau_heap_bytes() })
+    Ok(Ticked { snapshot, took: begun.elapsed(), worked: thread_time().zip(worked).map(|(now, then)| now - then), heap: kernel.runtime.script_heap().bytes() })
 }
 
 /// The thread is gone, so it panicked, and said why.

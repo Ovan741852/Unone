@@ -17,13 +17,13 @@ const runtime={HEAPU8:heap,_unone_web_alloc:()=>0,_unone_web_observation_ptr:()=
 class VmWorker{
  static last=null;
  constructor(){
-  VmWorker.last=this;this.sent=[];
-  this.context=vm.createContext({URL,performance,location:{origin:'http://unone.test'},importScripts(){Object.assign(globalThis.Module,runtime);globalThis.Module.onRuntimeInitialized();},
+  VmWorker.last=this;this.sent=[];const channels=this.channels=[];
+  this.context=vm.createContext({URL,performance,MessageChannel:class{constructor(){const channel=new MessageChannel();channels.push(channel);return channel;}},location:{origin:'http://unone.test'},importScripts(){Object.assign(globalThis.Module,runtime);globalThis.Module.onRuntimeInitialized();},
    postMessage:(data,transfer)=>{const sent=structuredClone(data,{transfer:transfer??[]});setTimeout(()=>this.onmessage?.({data:sent}));}});
   new vm.Script(workerSource,{filename:workerURL.href,importModuleDynamically:vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER}).runInContext(this.context);
  }
  postMessage(message){this.sent.push(message);setTimeout(()=>this.context.onmessage({data:structuredClone(message)}));}
- terminate(){}
+ terminate(){for(const channel of this.channels)channel.port1.close();}
 }
 test('a batch publishes every tick and only its last one presents; an idle Worker gets its command at once',async()=>{
  const backend=await createRuntimeBackend({kind:'worker',url:'http://unone.test/runtime/unone-player.js',WorkerClass:VmWorker});
@@ -38,6 +38,22 @@ test('a batch publishes every tick and only its last one presents; an idle Worke
  assert.deepEqual(abi.presenting,[0,0,1,1]);assert.equal(backend.report().pending,0);
  await assert.rejects(backend.request({kind:'ticks',ticks:[]}),/RUNTIME_COMMAND_INVALID/);
  backend.close();
+});
+test('between commands the Worker collects garbage a little at a time, and a command that comes is next',async()=>{
+ const module=globalThis.Module,order=[],plain=module._unone_web_tick;let left=0; // the realm's one runtime
+ module._unone_web_collect_a_little=()=>{if(left===0)return 0;left--;order.push('part');return 1;};
+ module._unone_web_tick=()=>{order.push('tick');return plain();};
+ try{
+  const backend=await createRuntimeBackend({kind:'worker',url:'http://unone.test/runtime/unone-player.js',WorkerClass:VmWorker});
+  await backend.request({kind:'load',payload:{config:{}},seed:'42'});
+  const input={actions:[]};left=1e6;
+  await backend.request({kind:'tick',input,presenting:true});await backend.request({kind:'tick',input,presenting:true});
+  const second=order.lastIndexOf('tick');
+  assert.ok(second>16&&left>0,'the second tick came in the middle of a collection');assert.equal((second-1)%16,0,'and waited for no more than one share of it');
+  left=40;await new Promise(resolve=>setTimeout(resolve,60));
+  assert.equal(left,0,'nobody asks: it goes on to the end');const done=order.length;await new Promise(resolve=>setTimeout(resolve,30));assert.equal(order.length,done);
+  backend.close();
+ }finally{delete module._unone_web_collect_a_little;module._unone_web_tick=plain;}
 });
 test('an answer waits for `after`: until then the last one stays current and nothing overtakes it',async()=>{
  const backend=await createRuntimeBackend({kind:'worker',url:'http://unone.test/runtime/unone-player.js',WorkerClass:VmWorker,timeoutMs:60});

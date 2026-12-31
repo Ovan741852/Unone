@@ -30,6 +30,8 @@ The exported main-thread player and simulation Worker use the same command adapt
 Input, pause/step, project restart, save data and development commands pass through
 an ordered bounded queue. RAF rendering stays separate from async simulation;
 only one simulation tick runs at a time. Hidden/pause time is not simulated later.
+After a command the Worker collects the scripts' garbage, a little at a time, until the
+next one comes or none is left ([decision 0063](decisions/0063-garbage-is-collected-between-ticks.md)).
 A simulation Worker is distinct from the optional compute Worker pool for Jobs.
 Production strips the developer panel/ABI; Job execution is runtime functionality.
 

@@ -301,6 +301,9 @@ enum lua_GCOp
     LUA_GCSETGOAL,
     LUA_GCSETSTEPMUL,
     LUA_GCSETSTEPSIZE,
+
+    // return 1 if a collection is under way, or would begin before 'data' more KB are allocated
+    LUA_GCDUE,
 };
 
 LUA_API int lua_gc(lua_State* L, int what, int data);

@@ -1,0 +1,30 @@
+diff --git a/luau/VM/include/lua.h b/luau/VM/include/lua.h
+index 46c89ba3..6e96475c 100644
+--- a/luau/VM/include/lua.h
++++ b/luau/VM/include/lua.h
+@@ -301,6 +301,9 @@ enum lua_GCOp
+     LUA_GCSETGOAL,
+     LUA_GCSETSTEPMUL,
+     LUA_GCSETSTEPSIZE,
++
++    // return 1 if a collection is under way, or would begin before 'data' more KB are allocated
++    LUA_GCDUE,
+ };
+ 
+ LUA_API int lua_gc(lua_State* L, int what, int data);
+diff --git a/luau/VM/src/lapi.cpp b/luau/VM/src/lapi.cpp
+index 87fc314f..db105fa7 100644
+--- a/luau/VM/src/lapi.cpp
++++ b/luau/VM/src/lapi.cpp
+@@ -1286,6 +1286,11 @@ int lua_gc(lua_State* L, int what, int data)
+         g->gcstepsize = data << 10;
+         break;
+     }
++    case LUA_GCDUE:
++    {
++        res = g->gcstate != GCSpause || g->totalbytes + (cast_to(size_t, data) << 10) >= g->GCthreshold;
++        break;
++    }
+     default:
+         res = -1; // invalid option
+     }

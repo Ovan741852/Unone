@@ -4,6 +4,8 @@ import {loadProject,readObservation,releaseObservationResources} from './load-pr
 import {createSpatialHost} from './spatial-host.mjs';
 import {createDeferredDataHost} from './deferred-data-host.mjs';
 import {scriptToHandOver} from './open-worker.mjs';
+// How many of the runtime's parts of a garbage collection are done at once: together well below a millisecond.
+const PARTS=16;
 const commandEncoder=new TextEncoder(),controlDecoder=new TextDecoder('utf-8',{fatal:true});
 export function createRuntimeCore(module,{url,jobPolicy={},device={},spatialBackend='cpu',createSpatialExecutor,requirePhysicalViewport=true,profile=false,readDeferredSource,observationDigest=true,packEntityPoses=false,packParticles=null,observationKeys=null}={}){
  if(typeof requirePhysicalViewport!=='boolean')throw Error('VIEWPORT_POLICY_INVALID');
@@ -106,7 +108,10 @@ export function createRuntimeCore(module,{url,jobPolicy={},device={},spatialBack
 
  return {module,trace:()=>lastTrace,close(){if(closed)return;closed=true;loaded=false;latest=undefined;pending=[];deferred?.close();deferred=null;pool?.close();pool=null;spatial.close();releaseObservationResources(module);module._unone_web_unload_project?.();},// Memory beside the world: linear capacity (only grows) and the Luau VM in use, garbage included.
  // Reading either never collects; a runtime without the export reports null, never a guess.
- memory(){const heap=typeof module._unone_web_luau_heap_bytes==='function'?module._unone_web_luau_heap_bytes():-1;return {wasm_linear_bytes:module.HEAPU8.buffer.byteLength,luau_heap_bytes:Number.isFinite(heap)&&heap>=0?heap:null};},report(){return {closed,policy,pool:pool?.report()??null,binary_transport:binary.report(),spatial:spatial.report(),viewport:viewportReport(),observation_digest:observationDigestMode,entity_poses:packed?'on':'off',observation_keys:scopedKeys?scopedKeys.length:'all',fault:fault?String(fault):null};},async execute(command){
+ memory(){const heap=typeof module._unone_web_luau_heap_bytes==='function'?module._unone_web_luau_heap_bytes():-1;return {wasm_linear_bytes:module.HEAPU8.buffer.byteLength,luau_heap_bytes:Number.isFinite(heap)&&heap>=0?heap:null};},
+ // Does some of the scripts' garbage collection and tells whether there is more. For a host with nothing else to ask until
+ // the next tick.
+ collect(){for(let part=0;part<PARTS;part++)if(closed||module._unone_web_collect_a_little?.()!==1)return false;return true;},report(){return {closed,policy,pool:pool?.report()??null,binary_transport:binary.report(),spatial:spatial.report(),viewport:viewportReport(),observation_digest:observationDigestMode,entity_poses:packed?'on':'off',observation_keys:scopedKeys?scopedKeys.length:'all',fault:fault?String(fault):null};},async execute(command){
   if(closed)throw Error('RUNTIME_CLOSED');
   if(profile)lastTrace={kind:String(command?.kind),start_ms:performance.now(),marks:[]};
   const allowed={load:['payload','seed','data','contentBaseURL'],tick:['input','presenting'],aspect:['value'],viewport:['width','height'],safeArea:['value'],transport:['mode'],developer:['request'],ui:['request'],hostTime:['request']};

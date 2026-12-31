@@ -70,7 +70,7 @@ impl Measurements {
             return;
         }
         // Freeze heap and serialization counters with the same frame window.
-        self.frames.record_heap_delta(script.heap_bytes().saturating_sub(parts.heap_before));
+        self.frames.record_heap_delta(script.heap().bytes().saturating_sub(parts.heap_before));
         if self.serialization {
             let (bytes, serialize_time) = timed(|| serde_json::to_vec(snapshot).map(|bytes| bytes.len()).unwrap_or(0));
             self.frames.record_serialization(serialize_time, bytes);
@@ -85,7 +85,7 @@ impl Measurements {
 
     /// Cached counters: profiling must not clone/serialize the full scene.
     pub(super) fn report(&self, cells: &ApiState, script: &Script) -> PerformanceReport {
-        let mut report = self.frames.report(self.counts, script.heap_bytes(), Duration::from_secs_f64(FIXED_DT));
+        let mut report = self.frames.report(self.counts, script.heap().bytes(), Duration::from_secs_f64(FIXED_DT));
         report.startup = Some(self.startup);
         cells.script_profile.borrow().apply(&mut report);
         #[cfg(feature = "preview-tools")]

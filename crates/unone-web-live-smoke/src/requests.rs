@@ -172,7 +172,13 @@ pub extern "C" fn unone_web_profile_marks_revision() -> u32 {
 /// runtime. A read never collects or ticks, so the host reads it every tick.
 #[unsafe(no_mangle)]
 pub extern "C" fn unone_web_luau_heap_bytes() -> f64 {
-    RUNTIME.with(|runtime| runtime.borrow().as_ref().map_or(-1.0, |runtime| runtime.luau_heap_bytes() as f64))
+    RUNTIME.with(|runtime| runtime.borrow().as_ref().map_or(-1.0, |runtime| runtime.script_heap().bytes() as f64))
+}
+
+/// Does a small part of the scripts' garbage collection; 1 while there is more to do. For the time between two ticks.
+#[unsafe(no_mangle)]
+pub extern "C" fn unone_web_collect_a_little() -> i32 {
+    RUNTIME.with(|runtime| runtime.borrow().as_ref().is_some_and(|runtime| runtime.script_heap().collect_a_little()).into())
 }
 
 /// The game's `api.profile.mark` milestones after a sequence, outside World.

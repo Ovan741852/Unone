@@ -107,6 +107,13 @@ more ticks. In a fight of a real game (8,000 ticks, 115 MB): ticks over 6 ms wen
 sweep from 26 to 13 ms, for a heap 9 % larger. Dearer is not better: at 128 the sweep falls behind what is made and the
 heap doubles. `crates/unone-engine/tests/sweep_price.rs` checks how much one tick gives back.
 
+## Collecting between ticks
+
+`UNONE-collection-due.patch` adds one question to `lua_gc`: `LUA_GCDUE` tells whether a collection is under way or would
+begin before the given number of KB is allocated. The engine then does parts of it with upstream's `LUA_GCSTEP` while no
+script runs (`ScriptHeap::collect_a_little`, docs/decisions/0063-garbage-is-collected-between-ticks.md).
+`crates/unone-engine/tests/garbage_between_ticks.rs` checks it.
+
 ## Assertions
 
 Luau checks itself with `LUAU_ASSERT` unless `NDEBUG` is defined: the tag of

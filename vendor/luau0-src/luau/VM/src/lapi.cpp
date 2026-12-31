@@ -1286,6 +1286,11 @@ int lua_gc(lua_State* L, int what, int data)
         g->gcstepsize = data << 10;
         break;
     }
+    case LUA_GCDUE:
+    {
+        res = g->gcstate != GCSpause || g->totalbytes + (cast_to(size_t, data) << 10) >= g->GCthreshold;
+        break;
+    }
     default:
         res = -1; // invalid option
     }

@@ -378,7 +378,7 @@ impl EngineRuntime {
         self.cells.host_time.borrow().healthy().map_err(|e| self.script_error(e))?;
         let started = Instant::now();
         let mut frame = Frame::begin(&self.cells, &self.script, &self.systems, &self.paths, data_tick)?;
-        let heap_before = self.script.heap_bytes();
+        let heap_before = self.script.heap().bytes();
         let script = frame.update()?;
         let physics = frame.step_physics()?;
         frame.finish_work()?;
