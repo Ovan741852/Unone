@@ -126,11 +126,11 @@ function restoreUiTree(module,value,staged){
  let entry=uiTrees.get(module);
  if(!entry||entry.epoch!==wire.epoch||entry.revision!==wire.revision||entry.bytes!==memory.byte_length){
   let publication;
-  // A delta against the generation this reader holds decodes only the changed children.
+  // A delta against the generation this reader holds decodes only the children that changed.
   const base=entry?.epoch===wire.epoch?entry:null;
   try{publication=wire.delta!==undefined&&base&&base.revision===wire.delta?.base
    ?applyUiTreeDelta(module.HEAPU8,memory,base.publication,wire.delta)
-   :decodeUiTreePublication(module.HEAPU8.subarray(memory.offset,memory.offset+memory.byte_length),base?.publication??null);}catch{invalid();}
+   :decodeUiTreePublication(module.HEAPU8.subarray(memory.offset,memory.offset+memory.byte_length));}catch{invalid();}
   entry={epoch:wire.epoch,revision:wire.revision,bytes:memory.byte_length,publication};
  }
  // This is the reader's fresh private JSON envelope. Restoring its one field

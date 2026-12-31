@@ -216,6 +216,17 @@ test('every field of an entity is passed on, or named here',()=>{
  // Physics is the simulation's: nothing draws from it.
  assert.deepEqual(fields.filter(name=>!Object.hasOwn(frames.current.world.entities.a,name)),['rigidbody'],'add it to entityFields in render-world.mjs');
 });
+test('an entity the runtime kept is not looked at again, one that is another object is compared',()=>{
+ const frames=make(),read=[],watched=id=>({id,get transform(){read.push(id);return {x:1};}});
+ const publish=(entities,options)=>{read.length=0;frames.publish({world:{entities}},null,options);return frames.current.world.entities;};
+ const a=watched('a'),b=watched('b'),table=keepTable({a,b}),first=publish(table);
+ assert.equal(publish(table),first);assert.deepEqual(read,[]);
+ const second=publish(keepTable({a,b:watched('b'),c:watched('c')}));
+ assert(!read.includes('a'));assert(read.includes('b')&&read.includes('c'));assert.equal(second.a,first.a);assert.equal(second.b,first.b,'equal values keep their object');
+ // Entities the runtime does not keep say nothing by being the same object.
+ publish({a});assert(read.includes('a'));publish(keepTable({a}));assert(read.includes('a'));
+ publish(keepTable({a}),{newSession:true});assert(read.includes('a'));
+});
 test('entity sharing compares values, detects in-place mutation and does not cross sessions',()=>{
  const frames=make();
  const a={id:'a',transform3d:{position:[1,2,3]},sprite:{asset:'a'},private:1};

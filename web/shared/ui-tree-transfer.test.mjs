@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {InstanceTransfer,InstanceReceiver} from './instance-transfer.mjs';
-import {createUiTreePublication,uiTreePublication,uiTreeGeneration} from './ui-tree-publication.mjs';
+import {applyUiTreeDifference,createUiTreePublication,uiTreePublication,uiTreeGeneration} from './ui-tree-publication.mjs';
 import {createSavePublication,attachSavePublication,savePublication} from './save-publication.mjs';
 const tree=text=>({kind:'screen',id:'screen',node:'screen',children:[{kind:'text',id:'text',text,rect:{x:0,y:0,width:50,height:50}}]});
 const publication=text=>createUiTreePublication(JSON.stringify(tree(text)));
@@ -52,4 +52,29 @@ test('UI, image and save publications keep all private grants after combined env
  const snapshot=attachSavePublication({world:{ui:ui.value},save_payload:save.value},save),decoded=receiver.accept(structuredClone(sender.encode(snapshot,heap)));
  assert.equal(uiTreePublication(decoded.world.ui).text,ui.text);assert.equal(savePublication(decoded).text,save.text);
  assert.equal(decoded.save_payload.items[1],2);assert(Object.isFrozen(decoded.save_payload.items));
+});
+
+test('of a changed screen only the changed children cross, and the page keeps the nodes of the others',()=>{
+ const sender=new InstanceTransfer(),receiver=new InstanceReceiver(),screen={...tree('a'),children:['a','b','c'].map(text=>({...tree(text).children[0],id:text}))};
+ // What the Core's reader does: the nodes that did not change stay the same objects.
+ const next=(from,change)=>{const {children}=change(from.value),kept=[],changed=[];children.forEach((node,i)=>{const at=from.value.children.indexOf(node);if(at<0)changed.push(node);else kept.push([i,at,1]);});return applyUiTreeDifference(from,{count:children.length,kept,changed:JSON.stringify(changed)});};
+ const page=entry=>{const packet=structuredClone(sender.encode({world:{ui:entry.value}},heap));return {wire:packet.ui_tree,ui:receiver.accept(packet).world.ui};};
+ let entry=createUiTreePublication(JSON.stringify(screen));const first=page(entry);assert.equal(first.wire.json,entry.text);
+ entry=next(entry,({children:[a,b,c]})=>({children:[a,{...b,text:'moved'},c]}));
+ const second=page(entry);assert.deepEqual({count:second.wire.count,kept:second.wire.kept,changed:JSON.parse(second.wire.changed)},{count:3,kept:[[0,0,1],[2,2,1]],changed:[entry.value.children[1]]});assert(!Object.hasOwn(second.wire,'json'));
+ assert.deepEqual(second.ui,entry.value);assert.equal(second.ui.children[0],first.ui.children[0]);assert.equal(second.ui.children[2],first.ui.children[2]);
+ assert(Object.isFrozen(second.ui.children[1].rect));assert.equal(uiTreePublication(second.ui).text,uiTreePublication(entry.value).text);assert.equal(uiTreePublication(second.ui).bytes,Buffer.byteLength(JSON.stringify(entry.value)));
+ assert.equal(first.ui.children[1].text,'b','an earlier tree stays as it was');
+ // One more in the middle moves the others and changes none of them.
+ entry=next(entry,({children:[a,b,c]})=>({children:[a,{...a,id:'new'},b,c]}));const third=page(entry);
+ assert.deepEqual(third.wire.kept,[[0,0,1],[2,1,2]]);assert.equal(third.ui.children[3],second.ui.children[2]);assert.deepEqual(third.ui,entry.value);
+ // Fewer and more children; then another screen, which crosses whole.
+ entry=next(entry,({children:[a]})=>({children:[a]}));assert.deepEqual(page(entry).ui,entry.value);
+ entry=next(entry,({children:[a]})=>({children:[a,{...a,id:'d'},{...a,id:'e'}]}));assert.deepEqual(page(entry).ui,entry.value);
+ const other=createUiTreePublication(JSON.stringify({...screen,id:'other'}));assert.equal(page(other).wire.json,other.text);
+ const held=receiver.ui,gap={format:'ui-tree-delta-v1',generation:'99',base:'1',count:1,kept:[[0,0,1]],changed:'[]'};
+ assert.throws(()=>receiver.accept({value:{world:{}},ui_tree:gap}),/TRANSFER_UI_TREE_MISSING/);
+ for(const wrong of [{count:2},{changed:'[{}]'},{changed:'{}'},{count:2,changed:'[1]'},{kept:[[0,3,1]]},{kept:[[0,0,2]]}])
+  assert.throws(()=>receiver.accept({value:{world:{}},ui_tree:{...gap,base:held.generation,...wrong}}),/UI_TREE_PUBLICATION_INVALID/);
+ assert.equal(receiver.ui,held);
 });

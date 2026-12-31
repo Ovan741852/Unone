@@ -58,6 +58,12 @@ test('a batch that was checked is not checked again while it stays, and one that
  assert.equal(resolver.resolve(first).definition,kept);
  assert.equal(resolver.resolve(published(0)).definition,kept,'another publication of the same words');
  assert.notEqual(resolver.resolve(published(.5)).definition,kept);
+ // The same node is not read again: only the content it names is looked up. Each caller gets an object of its own.
+ const names={kind:'image_batch',id:'art',rect,content:'sheet'},art=projectScrollTree(owned({...tree('Go'),children:[names]})).tree.children[0];
+ const content=x=>({revision:1,bounds:{x:0,y:0,width:100,height:100},quads:[{asset:'asset://icon',rect:{x,y:0,width:10,height:10}}]});
+ const one=resolver.resolve(art,{sheet:content(0)}),same=resolver.resolve(art,{sheet:content(0)}),other=resolver.resolve(art,{sheet:content(5)});
+ assert.equal(same.clip,one.clip);assert.notEqual(same,one);one.note=1;assert.equal(resolver.resolve(art,{sheet:content(0)}).note,undefined);
+ assert.equal(same.definition,one.definition);assert.equal(other.definition.quads[0].rect.x,5);assert.throws(()=>resolver.resolve(art,{}),/UI_IMAGE_RESOURCE_MISSING/);
  // What only a hand-made tree can do is still refused there, and what a publication can still say wrong here.
  const own={...batch(0),quads:[Object.defineProperty({asset:'asset://icon'},'rect',{enumerable:true,get:()=>rect})]};
  assert.throws(()=>resolver.resolve(own),/UI_IMAGE_BATCH_FIELDS/);

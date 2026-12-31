@@ -1,7 +1,7 @@
 // Renderer transport only. Canonical simulation observations are never modified.
 import {retainImageResource,retainedImageGeneration} from './retained-image-generation.mjs';
 import {createSavePublication,attachSavePublication,savePublication} from './save-publication.mjs';
-import {createUiTreePublication,uiTreePublication} from './ui-tree-publication.mjs';
+import {applyUiTreeDifference,createUiTreePublication,uiTreeDifference,uiTreePublication} from './ui-tree-publication.mjs';
 import {createWorldFieldPublication,worldFieldPublication} from './world-field-publication.mjs';
 import {ParticleRows,placeParticles} from './particle-rows.mjs';
 import {TABLE_FIELDS,advanceTable,isDifference,keepTable,lastStep} from './world-tables.mjs';
@@ -104,9 +104,35 @@ class SentTables {
   forget(){for(const [field,{ids}]of this.held)this.copies.retire(field,ids);this.held.clear();}
 }
 
+/**
+ * The world's entities cross by difference: those that are other objects than in the last packet, and the list of ids when
+ * it changed. Only a frozen entity is known by its object (entity-poses.mjs keeps the ones that did not change); any other
+ * may have been written to and crosses every time.
+ */
+class SentEntities {
+  constructor(){this.held=null;this.next=null;this.serial=0;this.sent=0;}
+  /** Takes the entities out of `world`. */
+  packet(world){
+    const {entities}=world,held=this.held;this.next=null;
+    if(!entities||typeof entities!=='object'||Array.isArray(entities))return null;
+    const ids=Object.keys(entities),changed={};
+    for(const id of ids){
+      const entity=entities[id];
+      if(held&&Object.isFrozen(entity)&&Object.hasOwn(held.entities,id)&&held.entities[id]===entity)continue;
+      if(id==='__proto__')Object.defineProperty(changed,id,{value:entity,enumerable:true});else changed[id]=entity;this.sent++;
+    }
+    delete world.entities;this.next={generation:++this.serial,ids,entities};
+    if(!held)return {format:'entities-delta-v1',generation:this.serial,changed};
+    const same=ids.length===held.ids.length&&ids.every((id,index)=>id===held.ids[index]);
+    return {format:'entities-delta-v1',generation:this.serial,base:held.generation,...(same?{}:{ids}),changed};
+  }
+  commit(){this.held=this.next;}
+  forget(){this.held=null;}
+}
+
 export class InstanceTransfer {
   constructor(){
-    this.copies=new Copies();this.tables=new SentTables(this.copies);this.inlineTrees=0;
+    this.copies=new Copies();this.tables=new SentTables(this.copies);this.entities=new SentEntities();this.inlineTrees=0;this.tree=null;
     this.images=new Generations('TRANSFER_UI_IMAGE_LIMIT');this.saves=new Generations('TRANSFER_SAVE_LIMIT');
     this.trees=new Generations('TRANSFER_UI_TREE_LIMIT');this.fields=new Generations('TRANSFER_WORLD_FIELD_LIMIT');
     this.kept=[this.images,this.saves,this.trees,this.fields];
@@ -115,7 +141,7 @@ export class InstanceTransfer {
   get save(){return this.saves.held.get('')??null;}
   get ui(){return this.trees.held.get('')??null;}
   recycle(buffers=[]){this.copies.recycle(buffers);}
-  reset(){this.copies.forget();for(const one of this.kept)one.forget();this.tables.forget();}
+  reset(){this.copies.forget();for(const one of this.kept)one.forget();this.tables.forget();this.entities.forget();}
   encode(value,heap){
     const source=value?.world?value:value?.observation;
     if(!source?.world)return {value,updates:[],removed:[]};
@@ -131,13 +157,13 @@ export class InstanceTransfer {
     for(const key of this.fields.next.keys())delete world[key];
     const images=this.imagesPacket(world);
     this.sendInstances(world.instances3d);
-    const tables=this.tables.packet(world);
+    const tables=this.tables.packet(world),entities=this.entities.packet(world);
     this.sendViews(world);
     const {updates}=this.copies,removed=this.copies.finish();
     for(const one of this.kept)one.commit();
-    this.tables.commit();
+    this.tables.commit();this.entities.commit();this.tree=uiTreePublication(source.world.ui)??null;
     if(!uiTree&&Object.hasOwn(world,'ui'))this.inlineTrees++;
-    return {value:value.world?snapshot:{...value,observation:snapshot},updates,removed,...(particles?{particles}:{}),...(images?{ui_images:images}:{}),...(save?{save}:{}),...(uiTree?{ui_tree:uiTree}:{}),...(fields?{world_fields:fields}:{}),...(tables?{tables}:{})};
+    return {value:value.world?snapshot:{...value,observation:snapshot},updates,removed,...(particles?{particles}:{}),...(images?{ui_images:images}:{}),...(save?{save}:{}),...(uiTree?{ui_tree:uiTree}:{}),...(fields?{world_fields:fields}:{}),...(tables?{tables}:{}),...(entities?{entities}:{})};
   }
   savePacket(snapshot){
     if(!Object.hasOwn(snapshot,'save_payload'))return null;
@@ -151,8 +177,10 @@ export class InstanceTransfer {
   // inline fallback) keep their complete original transport semantics.
   treePacket(world){
     const publication=uiTreePublication(world.ui);if(!publication)return null;
-    const fresh=this.trees.take('',publication.token),generation=this.trees.of('');
-    return fresh?{format:'ui-tree-delta-v1',generation,json:publication.text}:{format:'ui-tree-delta-v1',generation};
+    const held=this.ui,fresh=this.trees.take('',publication.token),generation=this.trees.of(''),packet={format:'ui-tree-delta-v1',generation};
+    if(!fresh)return packet;
+    const difference=held&&uiTreeDifference(this.tree,publication);
+    return difference?{...packet,base:held.generation,...difference}:{...packet,json:publication.text};
   }
   // Leased world fields cross as a generation; text only when it changed.
   fieldsPacket(world){
@@ -208,7 +236,7 @@ export class InstanceTransfer {
     const {images,saves,trees,fields,copies}=this;
     return {...copies.metrics,image_definition_updates:images.sent,image_unchanged_resources:images.unchanged,save_definition_updates:saves.sent,save_unchanged_publications:saves.unchanged,
       ui_definition_updates:trees.sent,ui_unchanged_publications:trees.unchanged,ui_inline_publications:this.inlineTrees,world_field_updates:fields.sent,world_field_unchanged:fields.unchanged,
-      table_entry_updates:this.tables.entries,pooled_bytes:copies.poolBytes,pooled_buffers:copies.pool.length};
+      table_entry_updates:this.tables.entries,entity_updates:this.entities.sent,pooled_bytes:copies.poolBytes,pooled_buffers:copies.pool.length};
   }
 }
 
@@ -227,6 +255,19 @@ function readTables(wire,snapshot,held){
   }
   return next;
 }
+function readEntities(wire,snapshot,held){
+  const {generation,base,changed}=wire,ids=wire.ids??(base===undefined?Object.keys(changed??{}):held?.ids);
+  if(!snapshot?.world||Object.hasOwn(snapshot.world,'entities')||wire.format!=='entities-delta-v1'||!onlyKeys(wire,['format','generation','base','ids','changed'])
+    ||!Number.isSafeInteger(generation)||!changed||typeof changed!=='object'||!Array.isArray(ids??[]))throw Error('TRANSFER_ENTITIES_INVALID');
+  if(base!==undefined&&held?.generation!==base)throw Error('TRANSFER_ENTITIES_MISSING');
+  const entities={};
+  for(const id of ids??[]){
+    const from=Object.hasOwn(changed,id)?changed:held?.entities;
+    if(!from||!Object.hasOwn(from,id))throw Error('TRANSFER_ENTITIES_INVALID');
+    if(id==='__proto__')Object.defineProperty(entities,id,{value:from[id],enumerable:true});else entities[id]=from[id];
+  }
+  return {generation,ids,entities:keepTable(Object.freeze(entities))};
+}
 function readFields(wire,snapshot,held){
   const invalid=()=>{throw Error('TRANSFER_WORLD_FIELD_INVALID');};
   if(!snapshot?.world||!wire||!onlyKeys(wire,['format','fields'])||wire.format!=='world-fields-delta-v1'||!wire.fields||typeof wire.fields!=='object'||Array.isArray(wire.fields))invalid();
@@ -243,7 +284,11 @@ function readFields(wire,snapshot,held){
   return next;
 }
 function readTree(ui,snapshot,held){
-  if(!ui||!snapshot?.world||Object.hasOwn(snapshot.world,'ui')||!onlyKeys(ui,['format','generation','json'])||ui.format!=='ui-tree-delta-v1'||!validGeneration(ui.generation))throw Error('TRANSFER_UI_TREE_INVALID');
+  if(!ui||!snapshot?.world||Object.hasOwn(snapshot.world,'ui')||!onlyKeys(ui,Object.hasOwn(ui,'base')?['format','generation','base','count','kept','changed']:['format','generation','json'])||ui.format!=='ui-tree-delta-v1'||!validGeneration(ui.generation))throw Error('TRANSFER_UI_TREE_INVALID');
+  if(Object.hasOwn(ui,'base')){
+    if(held?.generation!==ui.base)throw Error('TRANSFER_UI_TREE_MISSING');
+    return {generation:ui.generation,publication:applyUiTreeDifference(held.publication,ui)};
+  }
   const same=held?.generation===ui.generation;
   if(!Object.hasOwn(ui,'json')){if(!same)throw Error('TRANSFER_UI_TREE_MISSING');return held;}
   if(typeof ui.json!=='string'||(held&&Number(ui.generation)<Number(held.generation))||(same&&held.publication.text!==ui.json))throw Error('TRANSFER_UI_TREE_INVALID');
@@ -279,8 +324,8 @@ function withImages(world,images){
   return next;
 }
 export class InstanceReceiver {
-  constructor(){this.buffers=new Map();this.recycled=[];this.images=new Map();this.save=null;this.ui=null;this.fields=new Map();this.tables=new Map();}
-  clear(){this.buffers.clear();this.recycled=[];this.images.clear();this.save=null;this.ui=null;this.fields.clear();this.tables.clear();}
+  constructor(){this.buffers=new Map();this.recycled=[];this.images=new Map();this.save=null;this.ui=null;this.fields=new Map();this.tables=new Map();this.entities=null;}
+  clear(){this.buffers.clear();this.recycled=[];this.images.clear();this.save=null;this.ui=null;this.fields.clear();this.tables.clear();this.entities=null;}
   accept(packet){
     const {value}=packet,source=value?.world?value:value?.observation,hasWorld=Boolean(source?.world),hasTree=Object.hasOwn(packet,'ui_tree');
     // A world ends what it does not name; a packet without one leaves everything held.
@@ -289,6 +334,7 @@ export class InstanceReceiver {
     const ui=hasTree?readTree(packet.ui_tree,source,this.ui):hasWorld?null:this.ui;
     const save=packet.save?readSave(packet.save,source,this.save):hasWorld?null:this.save;
     const images=packet.ui_images?readImages(packet.ui_images,source,this.images):hasWorld?new Map():this.images;
+    const entities=packet.entities?readEntities(packet.entities,source,this.entities):hasWorld?null:this.entities;
     this.takeBuffers(packet);
     let snapshot=source;
     if(packet.ui_images)snapshot={...snapshot,world:withImages(snapshot.world,images)};
@@ -300,8 +346,9 @@ export class InstanceReceiver {
       if(entry.step)advanceTable(entry.table,entry.step.changed,entry.step.removed);
       entry.step=null;snapshot.world[field]=entry.table;
     }
+    if(packet.entities)snapshot.world.entities=entities.entities;
     if(packet.particles)placeParticles(snapshot.world,new ParticleRows(packet.particles.styles,packet.particles.rows));
-    this.images=images;this.save=save;this.ui=ui;this.fields=fields;this.tables=tables;
+    this.images=images;this.save=save;this.ui=ui;this.fields=fields;this.tables=tables;this.entities=entities;
     return snapshot===source?value:value.world?snapshot:{...value,observation:snapshot};
   }
   takeBuffers({removed,updates}){

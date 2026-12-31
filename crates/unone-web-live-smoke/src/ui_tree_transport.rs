@@ -1,7 +1,7 @@
 //! Current-only immutable encoded UI lease. The canonical snapshot remains full;
 //! candidates are private until the complete presentation envelope succeeds.
 use serde::Serialize;
-use std::{cell::RefCell, sync::Arc};
+use std::{cell::RefCell, collections::HashMap, sync::Arc};
 
 pub(super) const MAX_ENCODED_BYTES: usize = 64 * 1024 * 1024;
 
@@ -103,14 +103,16 @@ fn object_end(bytes: &[u8], start: usize) -> Option<usize> {
         }
     }
 }
+/// How the children of a new generation come from those of generation `base`.
 #[derive(Serialize)]
 struct Delta {
     base: String,
     count: usize,
-    changed: Vec<(usize, usize, usize)>,
+    /// Runs `(place, place before, length)` of the children that did not change.
+    kept: Vec<(usize, usize, usize)>,
+    /// The bytes of each gap between those runs: its children, comma separated.
+    changed: Vec<(usize, usize)>,
 }
-/// Changed children of `next` against `previous` (the same screen root), or
-/// none when too many changed for a delta to save work.
 #[derive(Default)]
 struct State {
     epoch: u64,
@@ -124,6 +126,9 @@ struct Memory {
     offset: usize,
     byte_length: usize,
 }
+/// Children of `next` that are byte for byte children of `previous` (the same
+/// screen root), wherever they stood: one more in the middle moves the rest and
+/// changes none of them. None when nothing is left of the previous ones.
 fn delta(previous: &Lease, next: &[u8], children: &Children, base_offset: usize) -> Option<Delta> {
     let old = previous.children.as_ref()?;
     let old_bytes = previous.bytes.as_slice();
@@ -133,14 +138,21 @@ fn delta(previous: &Lease, next: &[u8], children: &Children, base_offset: usize)
     {
         return None;
     }
-    let mut changed = Vec::new();
+    let mut before: HashMap<&[u8], usize> = old.spans.iter().enumerate().map(|(index, &(start, end))| (&old_bytes[start..end], index)).collect();
+    let (mut kept, mut changed) = (Vec::<(usize, usize, usize)>::new(), Vec::<(usize, usize)>::new());
+    let mut in_gap = false;
     for (index, &(start, end)) in children.spans.iter().enumerate() {
-        let same = old.spans.get(index).is_some_and(|&(a, b)| old_bytes[a..b] == next[start..end]);
-        if !same {
-            changed.push((index, base_offset + start, base_offset + end));
+        // Taken out: a child of the previous screen stands in one place of the next.
+        let from = before.remove(&next[start..end]);
+        match (from, kept.last_mut(), changed.last_mut()) {
+            (Some(from), Some(run), _) if !in_gap && run.1 + run.2 == from => run.2 += 1,
+            (Some(from), ..) => kept.push((index, from, 1)),
+            (None, _, Some(gap)) if in_gap => gap.1 = base_offset + end,
+            (None, ..) => changed.push((base_offset + start, base_offset + end)),
         }
+        in_gap = from.is_none();
     }
-    (changed.len() * 2 <= children.spans.len()).then(|| Delta { base: previous.revision.to_string(), count: children.spans.len(), changed })
+    (!kept.is_empty()).then(|| Delta { base: previous.revision.to_string(), count: children.spans.len(), kept, changed })
 }
 #[derive(Serialize)]
 struct Descriptor {
@@ -287,25 +299,27 @@ mod tests {
         let bytes = screen("s", &moved);
         let next = prepare(Some(&bytes), 401).unwrap();
         let wire = descriptor(&next)["ui_tree_transport"].clone();
-        let offset = wire["memory"]["offset"].as_u64().unwrap() as usize;
         assert_eq!(wire["delta"]["base"], "1");
         assert_eq!(wire["delta"]["count"], 10);
-        let changed = wire["delta"]["changed"].as_array().unwrap();
-        assert_eq!(changed.len(), 1);
-        assert_eq!(changed[0][0], 3);
-        let (start, end) = (changed[0][1].as_u64().unwrap() as usize - offset, changed[0][2].as_u64().unwrap() as usize - offset);
-        assert_eq!(&bytes[start..end], moved[3].as_bytes(), "spans skip quoted braces and brackets");
+        let gaps = |wire: &serde_json::Value, bytes: &[u8]| -> Vec<String> {
+            let offset = wire["memory"]["offset"].as_u64().unwrap() as usize;
+            let at = |value: &serde_json::Value| value.as_u64().unwrap() as usize - offset;
+            let changed = wire["delta"]["changed"].as_array().unwrap();
+            changed.iter().map(|gap| String::from_utf8(bytes[at(&gap[0])..at(&gap[1])].to_vec()).unwrap()).collect()
+        };
+        assert_eq!(wire["delta"]["kept"], serde_json::json!([[0, 0, 3], [4, 4, 6]]));
+        assert_eq!(gaps(&wire, &bytes), [moved[3].clone()], "spans skip quoted braces and brackets");
         next.commit();
         // An unchanged generation keeps its lease and needs no delta.
         let same = prepare(Some(&bytes), 401).unwrap();
         assert_eq!(revision(&same), 2);
         assert!(descriptor(&same)["ui_tree_transport"].get("delta").is_none());
         same.commit();
-        // Another root field, or most children changed, publishes the whole tree.
+        // Another root field, or no child left, publishes the whole tree.
         let renamed = prepare(Some(&screen("other", &moved)), 401).unwrap();
         assert!(descriptor(&renamed)["ui_tree_transport"].get("delta").is_none());
         drop(renamed);
-        let mostly: Vec<String> = (0..10).map(|i| child(i, if i < 6 { 100.0 } else { i as f64 })).collect();
+        let mostly: Vec<String> = (0..10).map(|i| child(i, 100.0)).collect();
         let churn = prepare(Some(&screen("s", &mostly)), 401).unwrap();
         assert!(descriptor(&churn)["ui_tree_transport"].get("delta").is_none());
         drop(churn);
@@ -315,7 +329,23 @@ mod tests {
         let longer = prepare(Some(&screen("s", &grown)), 401).unwrap();
         let wire = descriptor(&longer)["ui_tree_transport"].clone();
         assert_eq!(wire["delta"]["count"], 11);
-        assert_eq!(wire["delta"]["changed"][0][0], 10);
+        assert_eq!(wire["delta"]["kept"], serde_json::json!([[0, 0, 10]]));
+        // Two new ones in the middle, one gone, two that changed places: the others stay what they were.
+        let mut shifted = moved.clone();
+        shifted.splice(2..3, [child(20, 1.0), child(21, 2.0)]);
+        shifted.swap(9, 10);
+        let bytes = screen("s", &shifted);
+        let other = prepare(Some(&bytes), 401).unwrap();
+        let wire = descriptor(&other)["ui_tree_transport"].clone();
+        assert_eq!(wire["delta"]["kept"], serde_json::json!([[0, 0, 2], [4, 3, 5], [9, 9, 1], [10, 8, 1]]));
+        assert_eq!(gaps(&wire, &bytes), [format!("{},{}", shifted[2], shifted[3])]);
+        drop(other);
+        // The same child twice comes from one place once.
+        let mut twice = moved.clone();
+        twice.push(moved[0].clone());
+        let doubled = prepare(Some(&screen("s", &twice)), 401).unwrap();
+        assert_eq!(descriptor(&doubled)["ui_tree_transport"]["delta"]["kept"], serde_json::json!([[0, 0, 10]]));
+        drop(doubled);
         // Small screens are parsed whole.
         let small: Vec<String> = (0..4).map(|i| child(i, 0.0)).collect();
         prepare(Some(&screen("s", &small)), 402).unwrap().commit();

@@ -71,9 +71,11 @@ export function imageBatchTransform(node,bounds){
 // Only the official reader/receiver's immutable generation grant permits an
 // identity lookup. Raw snapshots compare complete validated logical contents.
 export function createImageBatchResolver(){
- const raw=new Map(),inline=new Map();
+ // known: per published node what it came to, which holds as long as the content it names is the same.
+ const raw=new Map(),inline=new Map();let known=new WeakMap();
  function resource(id,resources){
-  if(typeof id!=='string'||!id.trim()||encoder.encode(id).length>1024)fail('UI_IMAGE_RESOURCE_ID',id);
+  // No code unit takes more than three bytes: a short id needs no count.
+  if(typeof id!=='string'||!id.trim()||id.length*3>1024&&encoder.encode(id).length>1024)fail('UI_IMAGE_RESOURCE_ID',id);
   const value=resources&&Object.hasOwn(resources,id)?resources[id]:undefined;if(!value)fail('UI_IMAGE_RESOURCE_MISSING',id);
   const grant=retainedImageGeneration(value);
   if(grant){let result=admitted.get(grant);if(!result){result=definition(value,id,grant);admitted.set(grant,result);}return result;}
@@ -81,7 +83,15 @@ export function createImageBatchResolver(){
   if(old?.key===key)return old.result;
   const result=Object.freeze({...candidate,token:Object.freeze({})});raw.set(id,{key,result});return result;
  }
+ // A new object each time: a composition notes its own things on it.
  function resolve(node,resources){
+  const before=known.get(node);
+  if(before&&(!before.retained||resource(node.content,resources)===before.definition))return {...before};
+  const resolved=check(node,resources);
+  if(isPublished(node))known.set(node,{...resolved});
+  return resolved;
+ }
+ function check(node,resources){
   fields(node,['kind','id','rect','quads','content','transform','pixel_snap','background_for','decorative_overlay'],'UI_IMAGE_BATCH_FIELDS',node.id);
   if(node.decorative_overlay!==undefined&&typeof node.decorative_overlay!=='boolean')fail('UI_OVERLAY_KIND',node.id);
   if(node.decorative_overlay===true&&node.background_for!==undefined)fail('UI_OVERLAY_CONFLICT',node.id);
@@ -105,7 +115,7 @@ export function createImageBatchResolver(){
  return {resolve,resource,
   prune(nodes){const ids=new Set(),inlineIds=new Set();for(const n of nodes)if(n.kind==='image_batch'){if(n.content!==undefined)ids.add(n.content);else inlineIds.add(n.id);}
    for(const id of raw.keys())if(!ids.has(id))raw.delete(id);for(const id of inline.keys())if(!inlineIds.has(id))inline.delete(id);},
-  clear(){raw.clear();inline.clear();}};
+  clear(){raw.clear();inline.clear();known=new WeakMap();}};
 }
 
 // The corners of a quad, bottom left, bottom right, top right, top left, in the batch's coordinates.

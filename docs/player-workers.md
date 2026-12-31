@@ -18,6 +18,14 @@ opens with and hands them over as text; an export joins the simulation's Worker 
 one script for that. Left to itself the Worker would ask for three files in a row,
 half a second on a line that takes 150 ms there and back.
 
+A tick crosses from the Worker by what changed in it: an entity whose values are those
+of the last tick stays the page's own frozen object, and so does every direct child of
+the screen that is byte for byte one of the last screen's, wherever it stood there
+(`web/shared/instance-transfer.mjs`, `ui-tree-publication.mjs`). What drawing worked out
+for a node therefore holds until the node itself changes. So a pool of hidden entities
+costs nothing while it waits, and a number that appears in the middle of a list does
+not make the rest of the list new.
+
 The exported main-thread player and simulation Worker use the same command adapter.
 Input, pause/step, project restart, save data and development commands pass through
 an ordered bounded queue. RAF rendering stays separate from async simulation;

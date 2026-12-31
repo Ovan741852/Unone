@@ -37,7 +37,7 @@ test('UI publication grants only freshly decoded deeply frozen data and retains 
  assert.throws(()=>createUiTreePublication(' '.repeat(UI_TREE_MAX_ENCODED_BYTES+1)),/UI_TREE_PUBLICATION_LIMIT/);
 });
 
-test('changed ABI trees share only equal children and accept jumps, inserts, removals and new epochs',()=>{
+test('a tree without a delta is read whole: jumps, inserts, removals, another root and new epochs',()=>{
  const r=runtime(),source=tree(),first=source.children[0];
  source.id='繁體😀"root';
  source.children=Array.from({length:35},(_,i)=>({...structuredClone(first),id:'row'+i,text:'標籤 }{ ],"children":[ \\'.repeat(18)+i}));
@@ -53,7 +53,7 @@ test('changed ABI trees share only equal children and accept jumps, inserts, rem
  changed.children[12].text='不同的文字😀';
  const b=submit(changed,'9');
  assert.notEqual(uiTreeGeneration(a),uiTreeGeneration(b));
- assert.equal(a.children[5],b.children[5]);assert.notEqual(a.children[3],b.children[3]);
+ assert.notEqual(a.children[3],b.children[3]);
  assert.equal(a.children[3].style.padding.left,1);assert(Object.isFrozen(b.children[3].style.padding));
  changed.children.splice(6,2,structuredClone(changed.children[11]));
  const c=submit(changed,'10');assert.notEqual(c.children[6],b.children[6]);
@@ -62,7 +62,7 @@ test('changed ABI trees share only equal children and accept jumps, inserts, rem
  const d=submit(source,'1','2');assert.notEqual(d.children[5],a.children[5]);
 });
 
-test('a torn or malformed changed child cannot publish a partially reused tree',()=>{
+test('a torn or malformed tree is not published and the one before stays',()=>{
  const r=runtime(),source=tree(),node=source.children[0];
  source.children=Array.from({length:30},(_,i)=>({...node,id:'node'+i,text:'unchanged'.repeat(50)}));
  const text=JSON.stringify(source);
@@ -155,7 +155,7 @@ test('a delta keeps unchanged children of the previous generation and decodes on
  const a=readObservation(module).world.ui;
  const moved=first.map((c,i)=>i===3?child(3,30.5):c),text=JSON.stringify(screen(moved)),offset=8192;
  const at=text.indexOf(JSON.stringify(moved[3])),end=at+JSON.stringify(moved[3]).length;
- const delta={base:'1',count:10,changed:[[3,offset+at,offset+end]]};
+ const delta={base:'1',count:10,kept:[[0,0,3],[4,4,6]],changed:[[offset+at,offset+end]]};
  publish({text,revision:'2',offset,extra:{}});
  module.HEAPU8.fill(0x20,offset,offset+at);// unchanged bytes are never read
  const wire={world:{frame:2},ui_tree_transport:{format:'ui-tree-memory-v1',epoch:'1',revision:'2',memory:{offset,byte_length:encoder.encode(text).length},delta}};
@@ -171,12 +171,16 @@ test('a delta that does not match the held generation, or is malformed, is not a
  const child=i=>({kind:'text',id:'c'+i,text:'n'+i,rect:{x:i,y:0,width:1,height:1}});
  const previous=createUiTreePublication(JSON.stringify({kind:'screen',id:'root',node:'stage',children:Array.from({length:10},(_,i)=>child(i))}));
  const heap=encoder.encode('    '+JSON.stringify(child(3))+'    ');const memory={offset:0,byte_length:heap.length},span=[4,heap.length-4];
- const ok=applyUiTreeDelta(heap,memory,previous,{base:'1',count:10,changed:[[3,...span]]});
+ const around=[[0,0,3],[4,4,6]],ok=applyUiTreeDelta(heap,memory,previous,{base:'1',count:10,kept:around,changed:[span]});
  assert.equal(ok.value.children[2],previous.value.children[2]);assert.equal(ok.text,'    '+JSON.stringify(child(3))+'    ');
- const grown=applyUiTreeDelta(heap,memory,previous,{base:'1',count:11,changed:[[10,...span]]});
+ const grown=applyUiTreeDelta(heap,memory,previous,{base:'1',count:11,kept:[[0,0,10]],changed:[span]});
  assert.equal(grown.value.children.length,11);assert.equal(grown.value.children[10].id,'c3');
- for(const delta of [{base:'1',count:10,changed:[[3,0,4]]},{base:'1',count:10,changed:[[3,...span],[3,...span]]},
-   {base:'1',count:12,changed:[[10,...span]]},{base:'1',count:10,changed:[[10,...span]]},{base:1,count:10,changed:[]},{base:'1',count:10,changed:[],extra:1}])
+ // Children that stood elsewhere keep their node; two new ones side by side are one span.
+ const pair=encoder.encode(JSON.stringify(child(20))+','+JSON.stringify(child(21))),shifted=applyUiTreeDelta(pair,{offset:0,byte_length:pair.length},previous,{base:'1',count:5,kept:[[0,8,2],[4,1,1]],changed:[[0,pair.length]]});
+ assert.deepEqual(shifted.value.children.map(node=>node.id),['c8','c9','c20','c21','c1']);assert.equal(shifted.value.children[4],previous.value.children[1]);
+ const all=[[0,0,10]],good={base:'1',count:10,kept:around,changed:[span]};
+ for(const delta of [{...good,changed:[[0,4]]},{...good,changed:[span,span]},{...good,changed:[]},{...good,kept:[[0,0,3],[5,5,5]]},{...good,count:12},{...good,count:5000},{...good,kept:null},
+   {...good,kept:[[0,0,3],[2,4,6]]},{...good,kept:[[0,0,3],[4,8,6]]},{...good,kept:[[0,0,3,1],[4,4,6]]},{...good,kept:[[0,-1,3],[4,4,6]]},{...good,kept:[[0,0,0],[1,1,9]]},{base:1,count:10,kept:all,changed:[]},{base:'1',count:10,kept:all,changed:[],extra:1}])
   assert.throws(()=>applyUiTreeDelta(heap,memory,previous,delta),/UI_TREE_PUBLICATION_INVALID/);
- assert.throws(()=>applyUiTreeDelta(heap,memory,createUiTreePublication('{"kind":"text"}'),{base:'1',count:1,changed:[]}),/UI_TREE_PUBLICATION_INVALID/);
+ assert.throws(()=>applyUiTreeDelta(heap,memory,createUiTreePublication('{"kind":"text"}'),{base:'1',count:0,kept:[],changed:[]}),/UI_TREE_PUBLICATION_INVALID/);
 });

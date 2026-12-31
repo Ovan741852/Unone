@@ -2,6 +2,7 @@
 // Its two memory views are valid only during synchronous publication admission.
 // Visible sprites send a pose each; hidden ones ride in the metadata (`still`), which is
 // parsed again only when the metadata revision changes.
+import {keepTable,keepsEntries} from './world-tables.mjs';
 const decoder=new TextDecoder('utf-8',{fatal:true});
 // A pose: style index, x, y, rotation, scale x, scale y, sheet frame, painter order.
 const format='entity-sprite-poses-memory-v2',valueCount=8,minSprites=64,maxEntities=16384,maxMetadata=16*1024*1024;
@@ -135,6 +136,8 @@ export function restoreEntityPoses(module,value,mark){
   next=readmit(previous,remainder,wire.count);
   if(mark)mark('entity_poses/metadata_decode',undefined,{field:'entities',bytes:0,changed:false});
  }else next=admit(module.HEAPU8,wire,remainder,previous?.metadataRevision===metadataRevision?previous:null,mark);
+ // An entity that is the same object as in the last publication did not change.
+ if(!keepsEntries(next.entities))keepTable(next.entities);
  value.world.entities=next.entities;delete value.entity_poses;
  if(revision===null)reuse.delete(module);
  else reuse.set(module,next);

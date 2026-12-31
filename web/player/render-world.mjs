@@ -4,7 +4,7 @@
 import {worldFieldPublication} from '../shared/world-field-publication.mjs';
 import {uiTreePublication} from '../shared/ui-tree-publication.mjs';
 import {retainedImageGeneration} from '../shared/retained-image-generation.mjs';
-import {keepTable,lastStep} from '../shared/world-tables.mjs';
+import {keepTable,keepsEntries,lastStep} from '../shared/world-tables.mjs';
 import {createMaterialJoin} from '../shared/shader-definitions.mjs';
 import {publishParticles} from '../shared/particle-rows.mjs';
 
@@ -79,15 +79,17 @@ function sameEntity(entity,prior){
   }
   return true;
 }
-function projectEntities(entities,prior){
+// `seen` holds the entities `prior` was taken from where the runtime keeps those that did not change, else null.
+function projectEntities(entities,prior,seen){
+  if(prior&&entities===seen)return prior;
   const ids=Object.keys(entities),oldIds=prior&&Object.keys(prior);
   let out=oldIds?.length===ids.length?null:{},misses=0;
   for(let i=0;i<ids.length;i++){
     const id=ids[i],e=entities[id],old=prior&&own(prior,id)?prior[id]:undefined;
     // In a fully animated batch, avoid comparing then copying every row.
     // Re-sample periodically so a static tail can still share its objects.
-    const reuse=(misses<16 || i%32===0) && sameEntity(e,old);
-    misses=reuse?0:misses+1;
+    const kept=old!==undefined&&seen!==null&&own(seen,id)&&seen[id]===e, reuse=kept || (misses<16 || i%32===0) && sameEntity(e,old);
+    if(!kept)misses=reuse?0:misses+1;
     const next=reuse?old:freeze(select(e,entityFields));
     if(!out){
       if(next===old&&id===oldIds[i])continue;
@@ -105,7 +107,8 @@ function putEntity(target,id,value){
 export function createRenderWorld(interpolator) {
   // held: per table its last source generation, the projection and, by id, each entry's source, value and bytes.
   // kept: descriptors of kept entries, which stay valid as long as their entry; the others live for one publication.
-  let latest=null, held=new Map(), handles=new WeakMap(), serial=0;
+  // entities: what the last ones were taken from, where the runtime keeps those that did not change.
+  let latest=null, held=new Map(), handles=new WeakMap(), serial=0, entities=null;
   const kept=new WeakMap(), joinMaterials=createMaterialJoin();
   function bytesFor({memory},table=handles) {
     const bytes=table.get(memory)??kept.get(memory);
@@ -162,7 +165,8 @@ export function createRenderWorld(interpolator) {
     publishParticles(input,world,copy);
     if (input.physics3d?.bodies) world.physics3d=freeze({bodies:mapValues(input.physics3d.bodies,
       body=>freeze(select(body,['rotation'])))});
-    if (input.entities) world.entities=projectEntities(input.entities,newSession?null:latest?.world.entities);
+    const keeps=keepsEntries(input.entities);
+    if (input.entities) world.entities=projectEntities(input.entities,newSession?null:latest?.world.entities,keeps?entities:null);
     for (const field of tables) if (input[field]!=null) {
       const projection=project(field,input[field]);
       next.set(field,projection);world[field]=projection.table;
@@ -175,7 +179,7 @@ export function createRenderWorld(interpolator) {
     // The handles of kept entries that changed or left go with them.
     for(const [field,{generation,entries}]of held)if(generation!==undefined&&next.get(field)?.entries!==entries)for(const [id,entry]of entries)
       if(next.get(field)?.entries.get(id)!==entry)for(const part in entry.pages)kept.delete(entry.pages[part].descriptor);
-    latest=publication;held=next;handles=incoming;serial++;
+    latest=publication;entities=keeps?input.entities:null;held=next;handles=incoming;serial++;
     return {serial,copied};
   }
 
