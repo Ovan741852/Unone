@@ -97,6 +97,16 @@ bytecode falls back through `luauF_missing`. `UNONE_BUFFER_LEN_FASTCALL=1`
 identifies this revision. `crates/unone-engine/tests/buffer_len_fastcall.rs`
 checks the compiled shape and results.
 
+## The price of sweeping
+
+The collector works off a budget: every byte allocated pays for two units of work. Upstream lets the sweep pass over an
+object for 16 units, dead or alive, though giving one back takes several times as long. A game that makes a few hundred
+kilobytes a tick had tens of thousands of objects given back within one tick, 4 to 5 ms on a fast machine.
+`UNONE-sweep-price.patch` adds 32 units (`GC_SWEEPFREECOST`) for each object given back, so the same work spreads over
+more ticks. In a fight of a real game (8,000 ticks, 115 MB): ticks over 6 ms went from 37 to 11 and the longest of the
+sweep from 26 to 13 ms, for a heap 9 % larger. Dearer is not better: at 128 the sweep falls behind what is made and the
+heap doubles. `crates/unone-engine/tests/sweep_price.rs` checks how much one tick gives back.
+
 ## Assertions
 
 Luau checks itself with `LUAU_ASSERT` unless `NDEBUG` is defined: the tag of
@@ -110,7 +120,7 @@ a player that still contains the checks.
 
 ## Upgrading and validation
 
-1. Copy a new upstream `luau0-src` crate and apply both patches. If upstream
+1. Copy a new upstream `luau0-src` crate and apply the patches. If upstream
    adds its own `buffer.len` builtin, drop `LBF_BUFFER_LEN` instead. Define
    `NDEBUG` in `src/lib.rs` again.
 2. Audit every buffer writer and data-address path in VM and codegen, including

@@ -1,0 +1,44 @@
+diff --git a/luau/VM/src/lgc.cpp b/luau/VM/src/lgc.cpp
+index cf27db2a..ce22a731 100644
+--- a/luau/VM/src/lgc.cpp
++++ b/luau/VM/src/lgc.cpp
+@@ -118,6 +118,8 @@
+  */
+ 
+ #define GC_SWEEPPAGESTEPCOST 16
++// Unone: what giving an object's memory back costs on top; UNONE.md, "The price of sweeping".
++#define GC_SWEEPFREECOST 32
+ 
+ #define GC_INTERRUPT(state) \
+     { \
+@@ -873,7 +875,7 @@ static size_t atomic(lua_State* L)
+ }
+ 
+ // a version of generic luaM_visitpage specialized for the main sweep stage
+-static int sweepgcopage(lua_State* L, lua_Page* page)
++static int sweepgcopage(lua_State* L, lua_Page* page, int* freed)
+ {
+     char* start;
+     char* end;
+@@ -909,6 +911,7 @@ static int sweepgcopage(lua_State* L, lua_Page* page)
+         {
+             LUAU_ASSERT(isdead(g, gco));
+             freeobj(L, gco, page);
++            ++*freed;
+ 
+             // if the last block was removed, page would be removed as well
+             if (--busyBlocks == 0)
+@@ -991,10 +994,11 @@ static size_t gcstep(lua_State* L, size_t limit)
+         {
+             lua_Page* next = luaM_getnextpage(g->sweepgcopage); // page sweep might destroy the page
+ 
+-            int steps = sweepgcopage(L, g->sweepgcopage);
++            int freed = 0;
++            int steps = sweepgcopage(L, g->sweepgcopage, &freed);
+ 
+             g->sweepgcopage = next;
+-            cost += steps * GC_SWEEPPAGESTEPCOST;
++            cost += steps * GC_SWEEPPAGESTEPCOST + freed * GC_SWEEPFREECOST;
+         }
+ 
+         // nothing more to sweep?
