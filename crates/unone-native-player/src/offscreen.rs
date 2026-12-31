@@ -43,6 +43,7 @@ impl PlayerWindow for Unseen {
     }
     fn request_redraw(&self) {}
     fn set_visible(&self, _: bool) {}
+    fn set_pointer_visible(&self, _: bool) {}
     fn request_inner_size(&self, _: PhysicalSize<u32>) {}
 }
 

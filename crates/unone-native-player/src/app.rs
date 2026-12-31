@@ -58,9 +58,24 @@ struct Display {
     // Goes first: its surface is the window's.
     renderer: Renderer,
     window: SharedWindow,
+    /// Whether the system draws the mouse pointer over the window.
+    system_pointer: bool,
 }
 
 impl Display {
+    fn new(renderer: Renderer, window: SharedWindow) -> Self {
+        window.set_pointer_visible(true);
+        Self { renderer, window, system_pointer: true }
+    }
+
+    /// The system's pointer, unless the game has one of its own or wants none.
+    fn show_pointer(&mut self, shown: bool) {
+        if self.system_pointer != shown {
+            self.system_pointer = shown;
+            self.window.set_pointer_visible(shown);
+        }
+    }
+
     fn view(&self) -> physical::View {
         physical::View::of(&self.window)
     }
@@ -117,7 +132,7 @@ impl App {
         }
         // A tick that ran while the app went to the background.
         self.game.settle(None)?;
-        let display = self.display.insert(Display { renderer, window });
+        let display = self.display.insert(Display::new(renderer, window));
         let view = display.view();
         self.game.set_viewport(view.width, view.height)?;
         self.game.observe();
@@ -187,6 +202,9 @@ impl App {
     }
 
     fn draw_stopped(&mut self) {
+        if let Some(display) = &mut self.display {
+            display.show_pointer(true);
+        }
         if let (Some(stopped), Some(display)) = (&mut self.stopped, &mut self.display)
             && let Err(error) = stopped.draw(&mut display.renderer, &display.window)
         {

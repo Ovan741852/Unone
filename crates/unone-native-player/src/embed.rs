@@ -19,7 +19,7 @@ use std::{
     ffi::{CStr, CString, c_char, c_void},
     path::{Path, PathBuf},
     ptr::NonNull,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}},
     time::Instant,
 };
 use winit::{
@@ -34,6 +34,8 @@ struct HostView {
     /// The UIView, the HWND, or the ANativeWindow, which Android replaces each time the app comes back to the front.
     view: Mutex<NonNull<c_void>>,
     size: Mutex<(PhysicalSize<u32>, f64)>,
+    /// The game has a mouse pointer of its own, or wants none.
+    pointer_hidden: AtomicBool,
 }
 // The view is only used from the host's player thread; wgpu needs the handle to be Send + Sync.
 unsafe impl Send for HostView {}
@@ -81,6 +83,9 @@ impl PlayerWindow for HostView {
     }
     fn request_redraw(&self) {} // the host's display link draws every frame
     fn set_visible(&self, _: bool) {}
+    fn set_pointer_visible(&self, visible: bool) {
+        self.pointer_hidden.store(!visible, Ordering::Relaxed);
+    }
     fn request_inner_size(&self, _: PhysicalSize<u32>) {} // the host lays out its view
 }
 
@@ -162,7 +167,7 @@ impl EmbeddedPlayer {
         let report = Some(data.join("report.json"));
         let mut player = Self {
             launcher: Launcher::new_with_startup(read, settings, report, Instant::now(), store, startup),
-            view: Arc::new(HostView { view: Mutex::new(view), size: Mutex::new((size, scale)) }),
+            view: Arc::new(HostView { view: Mutex::new(view), size: Mutex::new((size, scale)), pointer_hidden: AtomicBool::new(false) }),
             exited: Cell::new(false),
             wanted,
         };
@@ -183,6 +188,10 @@ impl EmbeddedPlayer {
     /// The game answers Esc itself. Else that key would end it here: a host with a way back of its own keeps it from the game.
     pub fn keeps_escape(&self) -> bool {
         self.launcher.game().is_some_and(|app| app.snapshot().application.escape_behavior == unone_engine::EscapeBehavior::Action)
+    }
+    /// The game draws the mouse pointer itself now, or wants none: a host with a mouse hides the system's over the view.
+    pub fn hides_pointer(&self) -> bool {
+        self.view.pointer_hidden.load(Ordering::Relaxed)
     }
     /// One display frame. False once the game has asked to quit or failed to start.
     pub fn frame(&mut self) -> bool {

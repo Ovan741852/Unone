@@ -185,3 +185,91 @@ do
 	same(report.fps, 60)
 	assert(report.stall < 20, "stall " .. report.stall)
 end
+
+-- pointer: a hand that lags, presses, springs back, waves when left alone, and stays silent at rest and under a finger
+do
+	local H = require("./unone/pointer")
+	H.setup({
+		asset = "texture://hand", cell = 256, columns = 4, points = 90, share = 9.5, wrist = {226, 230}, rest = {0, 14, 12}, press = {1, 38, 66},
+		gestures = {wave = {cells = {2, 3}, beat = .16, times = 4, swing = .2}, cheer = {cells = {6}, beat = 1, hop = 20}},
+		idle = {"wave"}, after = 6, every = 14,
+	})
+	local x, y, events: any, shown: any, calls = 50, 50, {}, nil, 0
+	local view = {css_height = 720}
+	local api: any = {
+		input = {
+			getScreenPointerPosition = function() return {x = x, y = y} end,
+			getPhysicalBatch = function() local now = events; events = {}; return {events = now} end,
+		},
+		ui = {getViewport = function() return {aspect = 16 / 9} end, setCursor = function(c) shown = c; calls += 1 end},
+	}
+	local function mouse(phase, kind) table.insert(events, {kind = "pointer", phase = phase, pointer_type = kind or "mouse", point = {viewport = view}}) end
+	local function run(seconds, each)
+		for _ = 1, math.round(seconds * 60) do
+			if each then each() end
+			H.update(api, 1 / 60)
+		end
+	end
+	mouse("move")
+	run(1)
+	same(calls, 1, "a hand at rest is told once")
+	same(shown.size, 12.5, "ninety points of 720 lines")
+	same(shown.source.x, 0)
+	same(shown.hotspot_x, 14)
+	run(.15, function() x += 1.5 end)
+	assert(shown.rotation > .1, "to the right: the wrist lags to the left, clockwise around the finger; " .. shown.rotation)
+	run(.2)
+	run(.15, function() x -= 1.5 end)
+	assert(shown.rotation < -.05, "to the left " .. shown.rotation)
+	run(2)
+	same(shown.rotation, 0, "and it hangs still again")
+	mouse("down")
+	mouse("up")
+	run(1 / 60)
+	same(shown.source.x, 256, "a click within one tick is seen")
+	same(shown.hotspot_x, 38, "with the finger of that pose at the mouse")
+	run(.08)
+	assert(shown.scale_x < .95, "pressed flat " .. shown.scale_x)
+	local largest = 0
+	run(.4, function() largest = math.max(largest, shown.scale_x) end)
+	same(shown.source.x, 0)
+	assert(largest > 1.02, "it springs back past its size " .. largest)
+	run(2)
+	same(shown.scale_x, 1)
+	local before = calls
+	run(2)
+	same(calls, before, "silent at rest")
+	local cells, far: any = {}, 0
+	run(3, function()
+		cells[shown.source.x .. "," .. shown.source.y] = true
+		-- The wrist stays where it is, whatever the hand does.
+		local a, wx, wy = shown.rotation, 226 - 14, 230 - 12
+		local dx, dy = wx * math.cos(a) - wy * math.sin(a) + shown.offset_x - wx, wx * math.sin(a) + wy * math.cos(a) + shown.offset_y - wy
+		if shown.scale_x == 1 then far = math.max(far, math.abs(dx) + math.abs(dy)) end
+	end)
+	assert(cells["512,0"] and cells["768,0"], "it waves")
+	assert(far < 2, "around the wrist " .. far)
+	same(shown.source.x, 0)
+	run(.5, function() x += .5 end)
+	H.play("cheer")
+	run(.1)
+	same(shown.source.y, 0, "a hand that has just moved keeps pointing")
+	assert(shown.offset_y < -2, "but hops " .. shown.offset_y)
+	run(.5)
+	same(shown.source.y, 256, "and cheers once it is left alone")
+	run(2)
+	H.play("cheer")
+	run(2, function() x += .5 end)
+	run(1)
+	same(shown.source.y, 0, "too late to cheer")
+	H.play("cheer")
+	local highest = 0
+	run(.5, function() highest = math.min(highest, shown.offset_y) end)
+	same(shown.source.y, 256)
+	assert(highest < -17 and highest > -23, "it jumps as high as it was told " .. highest)
+	run(3)
+	before = calls
+	mouse("down", "touch")
+	run(9)
+	same(calls, before, "a finger has no pointer")
+end

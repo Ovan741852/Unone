@@ -6,9 +6,9 @@
 //! label re-rasterizes and uploads its own small tile, not the whole screen.
 use std::collections::BTreeMap;
 
-use unone_engine::{UiNode, UiTree};
+use unone_engine::{UiCursor, UiNode, UiTree};
 
-use super::{ensure_images_supported, kept_batches::{written_out, Contents}, leaves, looks::{live_leaves, Live, Look}, pictures::{self, Pictures}, quads::{shape, tile_layout, tile_pipeline, Instance, INSTANCE_BYTES}, raster::Rasterizer};
+use super::{ensure_images_supported, kept_batches::{written_out, Contents}, leaves, looks::{live_leaves, Live, Look}, pictures::{self, Pictures}, pointer::{Canvas, Pointer}, quads::{shape, tile_layout, tile_pipeline, Instance, INSTANCE_BYTES}, raster::Rasterizer};
 use crate::{Package, R};
 
 struct Texture {
@@ -71,6 +71,7 @@ pub struct Surface {
     instance_bytes: u64,
     runs: Vec<Run>,
     page: Option<Page>,
+    pointer: Pointer,
     visible: bool,
     raster_ms: f64,
     upload_bytes: u64,
@@ -139,7 +140,7 @@ impl Surface {
         });
         Ok(Self {
             raster: Rasterizer::new(package)?,
-            pictures: Pictures::new(device),
+            pictures: Pictures::new(device, wgpu::FilterMode::Linear),
             pipeline,
             layout,
             sampler,
@@ -152,6 +153,7 @@ impl Surface {
             instance_bytes: 0,
             runs: Vec::new(),
             page: None,
+            pointer: Pointer::new(device),
             visible: false,
             raster_ms: 0.,
             upload_bytes: 0,
@@ -292,6 +294,7 @@ impl Surface {
             tile.look.take_if(|look| look.shows(id));
         }
         self.pictures.forget(id);
+        self.pointer.forget(id);
         self.page = None;
     }
     /// Interactive play of a released game goes on without a picture that cannot be drawn.
@@ -358,6 +361,37 @@ impl Surface {
         self.page = Some(Page { children: tree.children.clone(), contents: contents.clone(), size });
         self.raster_ms = start.elapsed().as_secs_f64() * 1000.;
         Ok(())
+    }
+    /// The game's own mouse pointer for this frame; `mouse` is where the mouse is, in pixels, if it is over the window.
+    pub(crate) fn point(
+        &mut self, device: &wgpu::Device, queue: &wgpu::Queue, cursor: Option<&UiCursor>, mouse: Option<[f64; 2]>, size: [u32; 2],
+        package: &Package,
+    ) -> R<()> {
+        let (Some(cursor), Some(at)) = (cursor, mouse) else {
+            self.pointer.put_away(false);
+            return Ok(());
+        };
+        let UiCursor::Image { asset, .. } = cursor else {
+            self.pointer.put_away(*cursor == UiCursor::Hidden);
+            return Ok(());
+        };
+        if self.raster.catalog().on_its_way(asset) {
+            for id in self.raster.arrived(package)? { self.show_again(&id); }
+        }
+        let read = self.raster.ensure_image(package, asset);
+        self.pointer.aim(&Canvas { device, queue, layout: &self.layout, size }, self.raster.catalog(), read, cursor, at)
+    }
+    /// Whether the system has to put its own pointer away.
+    pub(crate) fn replaces_pointer(&self) -> bool {
+        self.pointer.replaces_system()
+    }
+    pub(crate) fn shows_pointer(&self) -> bool {
+        self.pointer.shows_picture()
+    }
+    /// The pointer is drawn after everything else.
+    pub(crate) fn draw_pointer(&self, pass: &mut wgpu::RenderPass<'_>) {
+        pass.set_pipeline(&self.pipeline);
+        self.pointer.draw(pass);
     }
     /// Raster what looks different from before, and place every leaf.
     fn lay_out(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, tree: &UiTree, size: [u32; 2], package: &Package) -> R<()> {

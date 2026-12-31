@@ -236,7 +236,7 @@ pub(crate) fn guides() -> impl Iterator<Item = (&'static str, &'static str)> {
     authoring_files().into_iter().filter(|(path, _)| path.starts_with("docs/") && path.ends_with(".md"))
 }
 
-fn authoring_files() -> [(&'static str, &'static str); 82] {
+fn authoring_files() -> [(&'static str, &'static str); 83] {
     [
         ("README.md", include_str!("../../../../docs/sdk-readme.md")),
         ("docs/script-modules.md", include_str!("../../../../docs/script-modules.md")),
@@ -280,6 +280,7 @@ fn authoring_files() -> [(&'static str, &'static str); 82] {
         ("modules/bursts.luau", include_str!("../../../../modules/bursts.luau")),
         ("modules/canvas.luau", include_str!("../../../../modules/canvas.luau")),
         ("modules/page.luau", include_str!("../../../../modules/page.luau")),
+        ("modules/pointer.luau", include_str!("../../../../modules/pointer.luau")),
         ("modules/pulse.luau", include_str!("../../../../modules/pulse.luau")),
         ("modules/scenes.luau", include_str!("../../../../modules/scenes.luau")),
         ("modules/sound.luau", include_str!("../../../../modules/sound.luau")),

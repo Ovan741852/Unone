@@ -34,6 +34,13 @@ impl Instance {
             slant: [(-slant[0] * 2. / f64::from(surface[1])) as f32, (slant[1] * 2. / f64::from(surface[0])) as f32],
         }
     }
+    /// Its top left, top right and bottom left corners in surface pixels.
+    #[cfg(test)]
+    pub(super) fn corners(&self, [w, h]: [u32; 2]) -> [[f64; 2]; 3] {
+        let [left, top, right, bottom] = self.rect;
+        [[left, top], [right, top + self.slant[0]], [left + self.slant[1], bottom]]
+            .map(|[x, y]| [(f64::from(x) + 1.) / 2. * f64::from(w), (1. - f64::from(y)) / 2. * f64::from(h)])
+    }
     /// A filled and bordered rounded box; no picture is read.
     fn shape(surface: [u32; 2], [x, y, w, h]: [f64; 4], fill: [f64; 4], (border, width): ([f64; 4], f64), radius: f64, opacity: f64) -> Self {
         let f = |v: [f64; 4]| v.map(|v| v as f32);

@@ -74,6 +74,8 @@ pub(crate) struct Controls {
     ui: ui::PointerRouter,
     /// The mouse, in percent of the stage.
     cursor: [f64; 2],
+    /// The mouse in pixels while it is over the window in use; None once a finger plays.
+    mouse: Option<[f64; 2]>,
 }
 
 impl Controls {
@@ -93,6 +95,7 @@ impl Controls {
             physical,
             ui: Default::default(),
             cursor: [0., 0.],
+            mouse: None,
         }
     }
 
@@ -137,8 +140,14 @@ impl Controls {
         Ok(input)
     }
 
+    /// Where a pointer of the game's own is drawn.
+    pub(crate) fn mouse(&self) -> Option<[f64; 2]> {
+        self.mouse
+    }
+
     /// Lets go of everything held.
     fn release_all(&mut self) {
+        self.mouse = None;
         self.ui.reset();
         self.keyboard.reset();
         self.mouse_right.reset();
@@ -195,6 +204,7 @@ impl Controls {
         match event {
             WindowEvent::KeyboardInput { event, .. } => self.key(&event, sight),
             WindowEvent::CursorMoved { position, .. } => self.cursor_moved([position.x, position.y], sight),
+            WindowEvent::CursorLeft { .. } => self.mouse = None,
             WindowEvent::MouseInput { button, state, .. } => self.mouse_button(button, state.is_pressed(), sight),
             WindowEvent::MouseWheel { delta, .. } => {
                 if let Some(rows) = self.rows(sight) {
@@ -206,7 +216,10 @@ impl Controls {
                     rows.set_modifiers(now.state());
                 }
             }
-            WindowEvent::Touch(touch) => self.touch(touch, sight),
+            WindowEvent::Touch(touch) => {
+                self.mouse = None;
+                self.touch(touch, sight);
+            }
             WindowEvent::Focused(focused) => self.focused(focused, sight),
             _ => {}
         }
@@ -254,6 +267,7 @@ impl Controls {
         if let Some(rows) = self.rows(sight) {
             rows.mouse_moved(at);
         }
+        self.mouse = Some(at);
         self.cursor = sight.percent(at);
         self.drag(MOUSE, self.cursor, true, sight);
     }

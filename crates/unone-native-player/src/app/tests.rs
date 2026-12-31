@@ -240,3 +240,27 @@ fn a_failed_headless_run_still_writes_its_report() {
     assert_eq!(written["frame"],1);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_pointer_of_the_games_own_has_a_place_only_while_the_mouse_is_over_the_window() {
+    use winit::{dpi::PhysicalPosition, event::{DeviceId, Touch, TouchPhase, WindowEvent}};
+    let project = json!({"config":{"name":"native-mouse"},"script":"return {start=function() end,update=function() end}"}).to_string().into_bytes();
+    let package = Package { on_demand: None, digest: "fixture".into(), files: std::collections::BTreeMap::from([("content/project.json".into(), project)]) };
+    let settings = Settings { headless: true, ..Default::default() };
+    let mut app = App::new(package, settings, None, Instant::now(), save::Store::desktop()).unwrap();
+    let snapshot = app.snapshot().clone();
+    let window = Some(crate::physical::View { width: 200, height: 100, scale: 1. });
+    let mut tell = |event| {
+        app.controls.event(event, crate::controls::Sight { snapshot: &snapshot, window });
+        app.controls.mouse()
+    };
+    let (device_id, position) = (DeviceId::dummy(), PhysicalPosition::new(120.5, 30.));
+    let moved = || WindowEvent::CursorMoved { device_id, position };
+    assert_eq!(tell(moved()), Some([120.5, 30.]));
+    assert_eq!(tell(WindowEvent::CursorLeft { device_id }), None);
+    assert_eq!(tell(moved()), Some([120.5, 30.]));
+    let finger = Touch { device_id, phase: TouchPhase::Started, location: position, force: None, id: 1 };
+    assert_eq!(tell(WindowEvent::Touch(finger)), None, "a finger plays");
+    assert_eq!(tell(moved()), Some([120.5, 30.]));
+    assert_eq!(tell(WindowEvent::Focused(false)), None);
+}

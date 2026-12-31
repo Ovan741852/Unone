@@ -116,10 +116,13 @@ impl App {
     /// Draws the game and, when that reaches the screen, counts, captures and measures the frame.
     fn present(&mut self, elapsed: Duration, measured: bool) -> R<Drawn> {
         let submitting = Instant::now();
-        let renderer = &mut self.display.as_mut().expect("only a window redraws").renderer;
-        if !self.game.draw(renderer)? {
+        let display = self.display.as_mut().expect("only a window redraws");
+        display.renderer.mouse_at(self.controls.mouse());
+        if !self.game.draw(&mut display.renderer)? {
             return Ok(Drawn::Skipped);
         }
+        display.show_pointer(!display.renderer.replaces_pointer());
+        let renderer = &mut display.renderer;
         self.game.presented();
         self.telemetry.shown(&self.game.package().digest, renderer);
         self.captures.take(&self.settings, self.telemetry.drawn(), renderer)?;

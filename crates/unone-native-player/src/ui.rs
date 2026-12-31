@@ -5,6 +5,7 @@ mod input;
 mod kept_batches;
 mod looks;
 mod pictures;
+mod pointer;
 mod quads;
 mod raster;
 mod surface;

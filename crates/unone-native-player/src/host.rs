@@ -20,6 +20,8 @@ pub(crate) trait PlayerWindow: HasWindowHandle + HasDisplayHandle + Send + Sync 
     fn scale_factor(&self) -> f64;
     fn request_redraw(&self);
     fn set_visible(&self, visible: bool);
+    /// Whether the system draws its mouse pointer over the window.
+    fn set_pointer_visible(&self, visible: bool);
     /// A request only: the host may keep its size (an embedded view always does).
     fn request_inner_size(&self, size: PhysicalSize<u32>);
 }
@@ -114,6 +116,9 @@ impl PlayerWindow for Window {
     }
     fn set_visible(&self, visible: bool) {
         Window::set_visible(self, visible)
+    }
+    fn set_pointer_visible(&self, visible: bool) {
+        Window::set_cursor_visible(self, visible)
     }
     fn request_inner_size(&self, size: PhysicalSize<u32>) {
         let _ = Window::request_inner_size(self, size);

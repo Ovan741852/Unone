@@ -89,6 +89,7 @@ fn ui_declaration() -> Value {
             "error": "UI_HOST_CAPABILITY_UNSUPPORTED",
             "required_host": "official-web"
         },
+        "cursor": {"supported": true, "kinds": ["default", "hidden", "image"], "images": ["png", "jpeg", "webp", "ktx2"]},
         "nodes": ["text", "button", "image", "panel", "slider", "combobox", "component"],
         "images": ["png", "jpeg", "webp", "ktx2", "svg-static"],
         "input": "mouse/touch semantic down-up; rectangular reverse-order hit testing",

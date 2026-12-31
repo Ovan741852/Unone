@@ -494,7 +494,12 @@ export type UiAnchor =
     | "left" | "center" | "right"
     | "bottom_left" | "bottom" | "bottom_right"
 
-export type UiCursor = {kind:"default"}|{kind:"hidden"}|{kind:"image",asset:string,width:number,height:number,hotspot_x:number,hotspot_y:number,filter:"nearest"|"linear"}
+-- `size` makes the picture that many percent of the stage height tall (0.5..25), whatever the screen; width, height and hotspot are then
+-- only its proportions. Without it they are pixels of the drawing buffer.
+-- The pose is optional and may change every tick: `source` picks a part of the picture (its own pixels, from the top left),
+-- `scale_x`/`scale_y` (-4..4) stretch it away from the hotspot, then `rotation` turns it around the hotspot (radians, clockwise),
+-- and `offset_x`/`offset_y` move it from the mouse (declared pixels, right and down).
+export type UiCursor = {kind:"default"}|{kind:"hidden"}|{kind:"image",asset:string,width:number,height:number,hotspot_x:number,hotspot_y:number,filter:"nearest"|"linear",size:number?,source:UiRect?,rotation:number?,scale_x:number?,scale_y:number?,offset_x:number?,offset_y:number?}
 -- Each horizontal inset is a percentage of the stage width, each vertical
 -- inset a percentage of the stage height. Bounds use a top-left origin;
 -- rect uses the same bottom-left origin as a stage UI leaf.
@@ -504,7 +509,7 @@ export type UiStageViewport = {
     read safeBounds: UiViewport, read safeRect: UiRect,
 }
 export type UiApi = {
-    -- Official Web cursor overlay; pixels/hotspot use drawing-buffer units, y-down.
+    -- A picture in place of the mouse pointer, drawn over everything; pixels/hotspot use drawing-buffer units, y-down.
     setCursor: (cursor:UiCursor) -> (),
     -- Stateful immutable artwork definitions; call outside pure View/renderItem.
     imageBatch: UiImageBatchApi,

@@ -19,7 +19,8 @@ test('strict shape and explicit default/hidden/image',()=>{
  assert.equal(validateCursor(null).kind,'default');assert.deepEqual(validateCursor(image),image);
  for(const bad of [{kind:'hand'},{kind:'hidden',asset:'x'},{...image,width:0},{...image,width:17.5},
   {...image,hotspot_y:19},{...image,hotspot_x:-1},{...image,width:513},{...image,filter:'cubic'},
-  {...image,unknown:true},{...image,asset:''},{...image,width:NaN}])assert.throws(()=>validateCursor(bad),/UI_CURSOR_INVALID/);
+  {...image,unknown:true},{...image,asset:''},{...image,width:NaN},{...image,rotation:NaN},{...image,size:.4},{...image,size:26},{...image,size:null},{...image,scale_x:4.5},{...image,offset_y:-513},
+  {...image,source:null},{...image,source:{x:0,y:0,width:0,height:9}},{...image,source:{x:-1,y:0,width:4,height:9}},{kind:'hidden',rotation:1}])assert.throws(()=>validateCursor(bad),/UI_CURSOR_INVALID/);
 });
 
 test('drawing-buffer hotspot and nearest pixels have no implicit CSS unit conversion',()=>{
@@ -31,8 +32,10 @@ test('host uses true pointer/CSS mapping and paints last on passive overlay',asy
  const host=createUiCursorHost({...f,loadImage:async()=>bitmap,onError:error=>{throw error;}});
  host.update(image);f.emit(74,60);await Promise.resolve();host.render();
  assert.equal(f.target.style.cursor,'none');assert.equal(f.context.imageSmoothingEnabled,false);
- assert.deepEqual(f.calls.filter(c=>c[0]==='draw').at(-1),['draw',bitmap,125,75,17,19]);
- assert.equal(host.report().visible,true);assert.equal(f.layer.style.pointerEvents,'none');
+ assert.deepEqual(f.calls.filter(c=>c[0]==='draw').at(-1),['draw',bitmap,0,0,17,19],'the layer holds the picture alone');
+ assert.equal(f.layer.style.transformOrigin,'3px 5px');assert.equal(f.layer.style.transform,'translate(71px,55px) scale(0.5,0.5) rotate(0rad) scale(1,1)','the hotspot is at the pointer');
+ assert.equal(f.layer.style.display,'block');assert.equal(f.layer.style.imageRendering,'pixelated');
+ assert.equal(host.report().visible,true);assert.deepEqual(host.report().rect,{x:125,y:75,width:17,height:19});assert.equal(f.layer.style.pointerEvents,'none');
  host.dispose();assert.equal(f.target.style.cursor,'crosshair');assert.equal(f.handlers.size,0);
 });
 
@@ -58,10 +61,10 @@ test('invalid declaration is atomic and resize uses current pixel geometry',asyn
  const f=surface(),host=createUiCursorHost({...f,loadImage:async()=>({}),onError:error=>{throw error;}});
  host.update(image);f.emit(74,60);await Promise.resolve();assert.throws(()=>host.update({...image,height:0}));
  f.target.width=2560;f.target.height=1440;f.emit(74,60);host.render();
- assert.equal(f.layer.width,2560);assert.equal(f.layer.height,1440);
+ assert.match(f.layer.style.transform,/scale\(0.25,0.25\) rotate/,'twice as many pixels in the same page: half as large on it');
  assert.equal(host.report().mode,'image');assert.equal(host.report().rect.x,253);host.dispose();
 });
-test('the overlay holds a full drawing buffer only while an image cursor is drawn on it',async()=>{
+test('the overlay is as large as the picture, and holds a buffer only while an image cursor is drawn on it',async()=>{
  const f=surface();f.layer.width=300;f.layer.height=150; // a fresh canvas element
  const host=createUiCursorHost({...f,loadImage:async()=>({}),onError:error=>{throw error;}});
  assert.deepEqual([f.layer.width,f.layer.height],[1,1],'nothing drawn yet: no buffer');
@@ -71,10 +74,10 @@ test('the overlay holds a full drawing buffer only while an image cursor is draw
  host.update(image);f.emit(74,60,'touch');await Promise.resolve();host.render();
  assert.deepEqual([f.layer.width,f.layer.height],[1,1],'nor a touch pointer (no cursor on a phone)');
  f.emit(74,60);await Promise.resolve();host.render();
- assert.deepEqual([f.layer.width,f.layer.height],[1280,720],'an image cursor drawn: the target buffer size, in its pixels');
+ assert.deepEqual([f.layer.width,f.layer.height],[17,19],'an image cursor drawn: its own size, however large the target');
  assert.equal(host.report().rect.x,125);
  f.target.getBoundingClientRect=()=>({left:10,top:20,width:0,height:0});f.target.width=4800;f.target.height=1200;host.render();
- assert.deepEqual([f.layer.width,f.layer.height],[1,1],'a target with no layout (hidden) releases it, however large its buffer');
+ assert.equal(f.layer.style.display,'none','a target with no layout (hidden) shows none');assert.deepEqual([f.layer.width,f.layer.height],[17,19]);
  host.update({kind:'default'});assert.deepEqual([f.layer.width,f.layer.height],[1,1]);host.dispose();
 });
 
@@ -126,4 +129,55 @@ test('an unchanged cursor reads layout once per change and clears nothing it did
  f.target.width=2560;host.update({kind:'default'});assert.equal(reads,4,'and a new drawing buffer');
  host.update({kind:'default'});assert.equal(reads,4);
  host.dispose();assert.equal(f.focusHandlers.has('resize'),false);assert.equal(f.focusHandlers.has('scroll'),false);
+});
+test('a pose turns and stretches the layer around the hotspot and draws nothing anew',async()=>{
+ const f=surface(),bitmap={width:64,height:128},host=createUiCursorHost({...f,loadImage:async()=>bitmap,onError:error=>{throw error;}}),draws=()=>f.calls.filter(c=>c[0]==='draw');
+ const sheet={...image,filter:'linear',source:{x:0,y:64,width:64,height:64}};
+ host.update(sheet);f.emit(74,60);await Promise.resolve();host.render();
+ assert.deepEqual(draws(),[['draw',bitmap,0,64,64,64,0,0,17,19]]);assert.equal(f.layer.style.imageRendering,'auto');
+ for(let i=1;i<=60;i++){host.update({...sheet,rotation:i/60,scale_x:1.25,scale_y:-.5});f.emit(74+i,60);}
+ assert.equal(draws().length,1,'sixty poses at sixty places: one drawing');
+ assert.equal(f.layer.style.transform,'translate(131px,55px) scale(0.5,0.5) rotate(1rad) scale(1.25,-0.5)');
+ host.update({...sheet,source:{x:0,y:0,width:64,height:64}});assert.deepEqual(draws().at(-1),['draw',bitmap,0,0,64,64,0,0,17,19],'another part of the sheet is drawn once');
+ host.update({...sheet,source:{x:0,y:0,width:64,height:64}});assert.equal(draws().length,2);host.dispose();
+});
+test('a part that is not in the picture is reported once and leaves the system pointer',async()=>{
+ const f=surface(),errors=[],host=createUiCursorHost({...f,loadImage:async()=>({width:64,height:64}),onError:error=>errors.push(error.message)});
+ const beyond={...image,source:{x:32,y:0,width:64,height:64}};
+ host.update(beyond);f.emit(74,60);await Promise.resolve();
+ for(let i=0;i<5;i++)assert.equal(host.update(beyond).reason,'cursor_diagnostics');
+ assert.equal(errors.length,1);assert.match(errors[0],/UI_CURSOR_SOURCE_BOUNDS: 32 0 64 64 is not in texture:\/\/point \(64x64\)/);
+ assert.equal(f.target.style.cursor,'crosshair');assert.equal(host.report().visible,false);
+ assert.equal(host.update(image).status,'completed');assert.equal(f.target.style.cursor,'none');host.dispose();
+});
+test('a picture stands on whole pixels of the screen',async t=>{
+ const before=globalThis.devicePixelRatio;globalThis.devicePixelRatio=2;t.after(()=>{globalThis.devicePixelRatio=before;});
+ const f=surface(),host=createUiCursorHost({...f,loadImage:async()=>({width:17,height:19}),onError:error=>{throw error;}});
+ host.update(image);f.emit(74.3,60.1);await Promise.resolve();
+ assert.match(f.layer.style.transform,/^translate\(71.5px,55px\)/);host.dispose();
+});
+test('a size in percent of the stage makes the picture as tall as that, drawn at the pixels it is seen with',async t=>{
+ const before=globalThis.devicePixelRatio;globalThis.devicePixelRatio=1.5;t.after(()=>{globalThis.devicePixelRatio=before;});
+ const f=surface(),bitmap={width:200,height:100},host=createUiCursorHost({...f,loadImage:async()=>bitmap,onError:error=>{throw error;}});
+ const glove={...image,filter:'linear',width:200,height:100,hotspot_x:20,hotspot_y:10,size:10};
+ host.update(glove);f.emit(90,80);await Promise.resolve();
+ assert.deepEqual(host.report().rect,{x:160-14.4,y:120-7.2,width:144,height:72},'a tenth of 720 lines');
+ assert.deepEqual([f.layer.width,f.layer.height],[108,54],'36 lines of the page are 54 of the screen');
+ const [,x,y,across,down]=f.layer.style.transform.match(/^translate\((.+?)px,(.+?)px\) scale\((.+?),(.+?)\)/).map(Number);
+ assert.equal(f.layer.style.transformOrigin,'11px 5px');assert.deepEqual([x+11,y+5],[90,80],'the hotspot, on a whole pixel, is at the pointer');
+ assert.ok(Math.abs(across*108-72)<1e-9&&Math.abs(down*54-36)<1e-9,'and it is 72 by 36 on the page');
+ f.target.getBoundingClientRect=()=>({left:10,top:20,width:1280,height:720});f.focusHandlers.get('resize')();host.render();
+ assert.deepEqual([f.layer.width,f.layer.height],[216,108],'a larger window: a larger picture, drawn anew');
+ assert.equal(f.calls.filter(c=>c[0]==='draw').length,2);host.dispose();
+});
+test('an offset moves the picture from the mouse and is not turned with it',async()=>{
+ const f=surface(),host=createUiCursorHost({...f,loadImage:async()=>({width:17,height:19}),onError:error=>{throw error;}});
+ host.update({...image,rotation:1,offset_x:8,offset_y:-4});f.emit(74,60);await Promise.resolve();
+ assert.equal(f.layer.style.transform,'translate(75px,53px) scale(0.5,0.5) rotate(1rad) scale(1,1)');host.dispose();
+});
+test('a device without a mouse does not fetch the picture until one appears',async t=>{
+ const before=globalThis.matchMedia;globalThis.matchMedia=query=>({matches:query!=='(any-hover: hover)'});t.after(()=>{globalThis.matchMedia=before;});
+ const f=surface();let loads=0;const host=createUiCursorHost({...f,loadImage:async()=>{loads++;return {width:17,height:19};},onError:error=>{throw error;}});
+ host.update(image);f.emit(74,60,'touch');assert.equal(host.update(image).status,'completed');assert.equal(loads,0);
+ f.emit(74,60);await Promise.resolve();assert.equal(loads,1);assert.equal(host.report().visible,true);host.dispose();
 });

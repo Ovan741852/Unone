@@ -92,11 +92,11 @@ fn decode(uri: &str, asset: &str) -> R<Pixels> {
 }
 
 impl Pictures {
-    pub(super) fn new(device: &wgpu::Device) -> Self {
+    pub(super) fn new(device: &wgpu::Device, filter: wgpu::FilterMode) -> Self {
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("ui pictures"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
+            mag_filter: filter,
+            min_filter: filter,
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
@@ -199,6 +199,18 @@ fn fitted(fit: UiImageFit, [iw, ih]: [f64; 2], [x, y, w, h]: [f64; 4]) -> ([f64;
     }
 }
 
+/// The part of a picture that shows where it is `size` pixels large, and how far it may be read, both as shares of the picture.
+pub(super) fn window([iw, ih]: [f64; 2], size: [f64; 2], source: [f64; 4], bounds: [f64; 4]) -> ([f64; 4], [f64; 4]) {
+    let edge = |axis: usize| {
+        let shrink = (source[axis + 2] / size[axis]).max(1.);
+        (shrink * 0.5).min(bounds[axis + 2] / 2.)
+    };
+    let (ex, ey) = (edge(0), edge(1));
+    let window = [source[0] / iw, source[1] / ih, (source[0] + source[2]) / iw, (source[1] + source[3]) / ih];
+    let limits = [(bounds[0] + ex) / iw, (bounds[1] + ey) / ih, (bounds[0] + bounds[2] - ex) / iw, (bounds[1] + bounds[3] - ey) / ih];
+    (window, limits)
+}
+
 struct Pen<'a> {
     leaf: LeafBox,
     opacity: f64,
@@ -211,14 +223,7 @@ impl Pen<'_> {
     fn put(&mut self, asset: &str, image: [f64; 2], dest: [f64; 4], slant: [f64; 2], source: [f64; 4], bounds: [f64; 4], opacity: f64, tint: [f64; 3]) {
         let size = [dest[2].hypot(slant[0]), dest[3].hypot(slant[1])];
         if size[0] <= 0. || size[1] <= 0. { return; }
-        let edge = |axis: usize| {
-            let shrink = (source[axis + 2] / size[axis]).max(1.);
-            (shrink * 0.5).min(bounds[axis + 2] / 2.)
-        };
-        let (ex, ey) = (edge(0), edge(1));
-        let [iw, ih] = image;
-        let window = [source[0] / iw, source[1] / ih, (source[0] + source[2]) / iw, (source[1] + source[3]) / ih];
-        let limits = [(bounds[0] + ex) / iw, (bounds[1] + ey) / ih, (bounds[0] + bounds[2] - ex) / iw, (bounds[1] + bounds[3] - ey) / ih];
+        let (window, limits) = window(image, size, source, bounds);
         self.out.push((asset.to_owned(), Instance::picture(self.surface, dest, slant, window, limits,
             [self.leaf.x, self.leaf.y, self.leaf.w, self.leaf.h], self.leaf.radius, self.opacity * opacity, tint)));
     }

@@ -25,6 +25,7 @@ hot reload, exports and a plain `luau` test see ordinary files, and an export ru
 | `bursts` | Particle effects over such a canvas, and pictures that fly along a bow to a counter |
 | `page` | What the page or App around the game knows: language, device, clock, what the site can do. See [Host data](host-data.md) |
 | `world` | Under a game in 3D: buffers of copies filled again every frame, one camera, a place on the picture and back |
+| `pointer` | A hand in place of the mouse pointer: it lags, presses, springs back and waves when it is left alone. See [Mouse pointer](ui-cursor.md) |
 | `pulse` | How far players get and how smoothly the game runs, as a few reports a session |
 
 Each file says at its top how it is used. A smallest page:

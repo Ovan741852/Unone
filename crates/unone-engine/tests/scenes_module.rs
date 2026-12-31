@@ -31,6 +31,7 @@ fn the_shared_modules_pass_their_own_test() -> mlua::Result<()> {
     let mut modules = HashMap::new();
     for (name, source) in [
         ("canvas", include_str!("../../../modules/canvas.luau")),
+        ("pointer", include_str!("../../../modules/pointer.luau")),
         ("pulse", include_str!("../../../modules/pulse.luau")),
         ("sound", include_str!("../../../modules/sound.luau")),
         ("words", include_str!("../../../modules/words.luau")),

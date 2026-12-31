@@ -74,6 +74,8 @@ pub struct Renderer {
     render_pipeline: Option<PipelineFrame>,
     projected: crate::projected::Projected,
     ui: crate::ui::Surface,
+    /// Where the mouse is, in pixels; None off the window and for fingers.
+    mouse: Option<[f64; 2]>,
     /// Particles over the UI, the frame's last pass.
     overlay: ParticleOverlay,
     /// False while the projected world hides the 3D world. Sprites still
@@ -145,6 +147,7 @@ impl Renderer {
             render_pipeline: None,
             projected,
             ui,
+            mouse: None,
             overlay,
             world_visible: true,
             is_2d: false,
@@ -386,6 +389,14 @@ impl Renderer {
         self.ui.picture_errors()
     }
 
+    pub(crate) fn mouse_at(&mut self, mouse: Option<[f64; 2]>) {
+        self.mouse = mouse;
+    }
+    /// Whether the last frame showed something else, or nothing, in place of the system's mouse pointer.
+    pub(crate) fn replaces_pointer(&self) -> bool {
+        self.ui.replaces_pointer()
+    }
+
     fn prepare_ui(&mut self, s: &WorldSnapshot, package: &Package) -> R<()> {
         let [width, height] = self.gpu.size();
         // Following components sit where their entities project this frame.
@@ -398,6 +409,7 @@ impl Renderer {
         });
         self.ui.prepare(self.gpu.device(),self.gpu.queue(),followed.as_ref().or(s.ui.as_deref()),&s.ui_image_batches,width,height,package)?;
         self.stats.upload(self.ui.upload_bytes());
+        self.ui.point(self.gpu.device(), self.gpu.queue(), s.ui_cursor.as_ref(), self.mouse, [width, height], package)?;
         Ok(())
     }
 
@@ -464,18 +476,22 @@ impl Renderer {
         self.scene.draw(encoder, self.targets.color(view, load, false), self.targets.pass_depth(), &self.textures, scene_pass, &self.clock, &mut self.stats);
     }
 
-    /// The post chain, then projected geometry, the UI and the particles over it. The UI is drawn in the chain's last pass
+    /// The post chain, then projected geometry, the UI, the particles over it and the mouse pointer. The UI is drawn in the chain's last pass
     /// where nothing comes between, so that the picture leaves the GPU once.
     fn finish_frame(&mut self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, frame: Option<PipelineFrame>, post: bool) {
         let post = self.post.as_ref().filter(|_| post);
         let ui = frame.is_none_or(|frame| frame.ui) && self.ui.shows();
         let particles = self.overlay.draw_calls();
-        self.stats.draw_uncounted(u64::from(ui) + particles);
+        let pointer = self.ui.shows_pointer();
+        self.stats.draw_uncounted(u64::from(ui) + particles + u64::from(pointer));
         let over = |mut pass: wgpu::RenderPass<'_>| {
             if ui {
                 self.ui.draw(&mut pass);
             }
             self.overlay.draw(&mut pass);
+            if pointer {
+                self.ui.draw_pointer(&mut pass);
+            }
         };
         let projected = frame.is_none_or(|frame| frame.projected) && self.projected.shows();
         if let Some(post) = post {
@@ -490,7 +506,7 @@ impl Renderer {
             let (batches, triangles) = self.projected.drawn();
             self.stats.draw_batches(batches, triangles);
         }
-        if ui || particles > 0 {
+        if ui || particles > 0 || pointer {
             over(crate::ui::Surface::over(encoder, view, self.clock.pass("ui")));
         }
     }
