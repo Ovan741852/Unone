@@ -104,6 +104,8 @@ const run=()=>({droppedSteps:clock.dropped,paused:frozen,backend:session.kind??n
 const frames=createFrames({screen,session,ui,controls,completion,playback,profile,profileWindow,paused:()=>frozen,
  stats:()=>({bridge_ms:ticks.commandMs,decoded_images:images?.report()??null,frozen,dropped_steps:clock.dropped??0,backend:session.report(),interpolation:session.interpolation(),completion:completion.snapshot(run())})});
 const drawStartup=()=>frames.draw(null,null,false,'startup');
+// The frames the host has heard of (host.drawn).
+let told=0;
 const assetsReady=()=>Promise.all([screen.renderer.ready(),ui.tree.ready(),ui.cursor.ready()]);
 
 const report=createPlayerPerformance({completion,run,
@@ -366,7 +368,8 @@ function begin(presentation){
   // A display faster than the simulation comes back to a publication that is already on screen, whole.
   repeats:()=>launch.drawsBetweenTicks(presentation,screen.renderer),
   onWake:profileWindow&&(span=>profileWindow.wake(span)),onWakeDiagnostic:profile.profiler&&profile.wake,
-  onRafEnd:(...at)=>{host.drawn?.();completion.rafEnd(...at);report.publish();},
+  // A refresh without a new picture leaves the canvas empty: whoever copies it then gets nothing (black in Safari).
+  onRafEnd:(...at)=>{if(frames.count!==told){told=frames.count;host.drawn?.();}completion.rafEnd(...at);report.publish();},
   onPreparationStart:()=>completion.epoch(),onPreparationEnd:(...at)=>completion.preparationEnd(...at),
   visibilityTarget:null}); // Playback owns visibility even when RAF is stopped.
  developer?.connect({profileWindow,getSnapshot:()=>session.snapshot,acceptSnapshot:session.accept,coreRequest:session.developer,setTransport:session.setTransport,

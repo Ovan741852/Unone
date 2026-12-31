@@ -139,7 +139,9 @@ and cutout meshes (a cutout mesh's shader may write less, down to its
 `alpha_cutoff`), less where transparent and additive meshes, timed effects and
 particles lie over it, by the opacity of each. With it a pass can treat the
 world and what is painted over it differently, for example outline only the
-world.
+world. The canvas itself is solid when a frame is done, so a page may film or copy
+it (`captureStream`, `drawImage`, `toDataURL`): Safari turns see-through places
+black.
 
 ```glsl
 float over = 1.0 - texture2D(scene, vUv).a;                 // 0.0 the world itself, 1.0 an effect that hides it

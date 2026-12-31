@@ -2,6 +2,7 @@
 import {createPerspectiveCamera} from './presentation3d.js';
 import {visibleHeightOf} from '../shared/webgpu-snapshot.js';
 
+const SOLID=[0,0,0,1];
 export function createView(THREE,renderer,canvas){
   const scene = new THREE.Scene();
   // Sprites, seen by the 2D camera.
@@ -73,6 +74,15 @@ export function createView(THREE,renderer,canvas){
       if(scale<1)bufferSize.multiplyScalar(scale).round();
       const {x,y}=bufferSize;
       return rect?{x:x*rect.x,y:y*rect.y,width:x*rect.width,height:y*rect.height}:{x:0,y:0,width:x,height:y};
+    },
+    // What lies over the world takes its share of the picture's alpha (blendOver in shader-materials.js). On the page nobody sees it, but who
+    // copies or films the canvas does: Safari turns those places black. So a canvas the world was drawn into gets its alpha back.
+    solid(){
+      const gl=renderer.getContext();
+      renderer.setRenderTarget(null);renderer.setScissorTest(false);
+      // clearBufferfv: Three's own clear colour stays as it is. The mask ends where Three believes it to be.
+      renderer.state.buffers.color.setMask(true);
+      gl.colorMask(false,false,false,true);gl.clearBufferfv(gl.COLOR,0,SOLID);gl.colorMask(true,true,true,true);
     },
     // A camera rect (normalized, lower-left origin) renders the world into part of
     // the surface; the rest of the surface is still cleared.

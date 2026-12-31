@@ -165,7 +165,7 @@ async function openParts(canvas,options,wanted){
 }
 
 // The order of a frame: what one draw does with the parts, and what it answers when a part is not there yet.
-function createFrame({renderer,backend,bloom,sceneTextures,passes,effects,profile,view,assets,projected,raster,worldScene,imageFit,over,hooks},options,wanted){
+function createFrame({renderer,backend,webgl,bloom,sceneTextures,passes,effects,profile,view,assets,projected,raster,worldScene,imageFit,over,hooks},options,wanted){
   const finish=(outcome,result)=>{profile?.outcome(outcome);return result;};
   const unavailable=()=>finish('skipped_raster_unavailable',DRAW_SKIPPED.raster_unavailable);
 
@@ -263,6 +263,8 @@ function createFrame({renderer,backend,bloom,sceneTextures,passes,effects,profil
       if(!passed)return finish('incomplete_frame_pass',DRAW_SKIPPED.frame_pass_incomplete);
     }
     if(!raster.available()){raster.startup?.invalidate();return unavailable();}
+    // The last built-in pass writes a solid picture itself; a game's own pass may write anything.
+    if(webgl&&(!bloom?.active(pipeline)||pipeline?.extensions?.length))view.solid();
     if(!complete||assets.missing)return finish('pending_world_assets',DRAW_SKIPPED.world_assets_pending);
     worldScene.sprites.submitted(!pipeline||pipeline.scene);
     raster.startup?.drawn();
