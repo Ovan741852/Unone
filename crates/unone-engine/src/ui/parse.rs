@@ -20,7 +20,7 @@ use super::ids::ensure_non_empty;
 use super::image_batch::Resources;
 use super::placement::Scope;
 use super::raw::{Fields, RawUiNode};
-use super::{UiNode, ui_contract};
+use super::{UiNode, UiRepair, ui_contract};
 use kinds::{Kind, KindSpec, StyleRule, listed};
 use node_rect::node_rect;
 
@@ -33,18 +33,30 @@ pub(super) struct Parser<'a> {
     resources: &'a Resources,
     /// None when the caller proves ids unique itself (`reuse`).
     ids: Option<BTreeSet<String>>,
+    /// What was mended or left out; None refuses the tree at the first error.
+    repairs: Option<Vec<UiRepair>>,
 }
 
 impl<'a> Parser<'a> {
     pub(super) fn new(aspect: f64, resources: &'a Resources) -> Self {
-        Self { aspect, resources, ids: Some(BTreeSet::new()) }
+        Self { aspect, resources, ids: Some(BTreeSet::new()), repairs: None }
     }
 
     /// A parser for a tree that holds reused subtrees (`reuse`), which checks
     /// the uniqueness of ids across the tree itself.
     #[cfg(feature = "ui")]
     pub(super) fn reusing(aspect: f64, resources: &'a Resources) -> Self {
-        Self { aspect, resources, ids: None }
+        Self { aspect, resources, ids: None, repairs: None }
+    }
+
+    /// A parser that mends or leaves out a node it cannot accept, for a
+    /// released player that goes on (docs/player-export.md#runtime-errors).
+    pub(super) fn mending(aspect: f64, resources: &'a Resources) -> Self {
+        Self { repairs: Some(Vec::new()), ..Self::new(aspect, resources) }
+    }
+
+    pub(super) fn into_repairs(self) -> Vec<UiRepair> {
+        self.repairs.unwrap_or_default()
     }
 
     /// Retained image batch contents, by id.
@@ -55,10 +67,30 @@ impl<'a> Parser<'a> {
     /// Parses sibling nodes in order; the first error wins.
     pub(super) fn nodes(&mut self, raws: Vec<RawUiNode>, scope: Scope) -> Result<Vec<UiNode>, String> {
         let mut nodes = Vec::with_capacity(raws.len());
-        for raw in raws {
-            nodes.push(self.node(raw, scope)?);
+        for mut raw in raws {
+            if self.repairs.is_none() {
+                nodes.push(self.node(raw, scope)?);
+                continue;
+            }
+            let id = raw.id.clone();
+            if let Some(style) = &mut raw.style
+                && let Err(error) = style.validate()
+            {
+                style.mend();
+                self.repaired(&id, false, format!("{error}; node={id}"));
+            }
+            match self.node(raw, scope) {
+                Ok(node) => nodes.push(node),
+                Err(error) => self.repaired(&id, true, error),
+            }
         }
         Ok(nodes)
+    }
+
+    fn repaired(&mut self, id: &str, left_out: bool, message: String) {
+        if let Some(repairs) = &mut self.repairs {
+            repairs.push(UiRepair::new(id.to_owned(), left_out, message));
+        }
     }
 
     fn node(&mut self, raw: RawUiNode, scope: Scope) -> Result<UiNode, String> {

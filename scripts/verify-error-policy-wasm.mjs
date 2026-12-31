@@ -67,6 +67,22 @@ const report={runtime:{dir:runtimeDir,source_commit:manifest.source_commit,wasm_
  assert.equal(warnings.length,2,'one UI warning and one script warning within the rate limit');
  report.production={policy,frames,warnings};
 }
+// One node that cannot be drawn as written, in every frame: mended and told once, never a stop. Strict: the first frame stops.
+{
+ const page=`return {start=function() end,update=function(api) api.ui.setRoot({kind='screen',id='screen',node='screen',children={
+  {kind='text',id='power',text='17',rect={x=5,y=5,width=10,height=5},style={font_size=-.4}},{kind='panel',id='line',rect={x=5,y=5,width=-3,height=5}},
+  {kind='panel',id='paper',rect={x=0,y=0,width=50,height=50}}}}) end}`;
+ const policy=playerErrorPolicy({error_policy:{ui_capacity:'keep_previous',script_errors:'continue',max_consecutive_script_errors:3}},'');
+ const warnings=[],told=[],reporter=createRecoveryReporter({target:{dataset:{}},log:{warn:text=>warnings.push(text)},onError:record=>told.push(record.code),doc:null,now:()=>0});
+ const core=await runtime();await core.execute({kind:'load',payload:{...payload(policy),script:page},seed:'42'});let world;
+ for(let tick=1;tick<=120;tick++){({world}=await core.execute({kind:'tick',input:{}}));reporter.accept(world);}
+ assert.equal(world.frame,120);assert.deepEqual(labels(world),['power','paper']);
+ assert.equal(world.recovered_errors.ui_repairs,240);assert.equal(world.recovered_errors.script_errors,0);
+ assert.equal(warnings.length,1);assert.deepEqual(told,['UI_STYLE_INVALID']);
+ const strict=await runtime();await strict.execute({kind:'load',payload:{...payload(null),script:page},seed:'42'});
+ await assert.rejects(strict.execute({kind:'tick',input:{}}),error=>/UI_STYLE_INVALID: font_size/.test(JSON.parse(error.message).diagnostic.explanation));
+ report.mended={recovered:world.recovered_errors,warnings};
+}
 // Strict: what tools, development players and ?unone_errors=strict send (nothing).
 {
  assert.equal(playerErrorPolicy({error_policy:{ui_capacity:'keep_previous'}},'?unone_errors=strict'),null);

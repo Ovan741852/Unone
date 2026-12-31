@@ -11,7 +11,7 @@ use super::ids::ensure_non_empty;
 use super::parse::Parser;
 use super::placement::Scope;
 use super::raw::{RawUiTree, refuse_null_fields};
-use super::{UI_REFERENCE_ASPECT, UiBudget, UiFollow, UiImageBatchResource, UiNode, UiPublishError, UiUsage};
+use super::{UI_REFERENCE_ASPECT, UiBudget, UiFollow, UiImageBatchResource, UiNode, UiPublishError, UiRepair, UiUsage};
 use super::{follow, image_batch, usage};
 
 #[derive(Debug, Clone, Serialize)]
@@ -106,6 +106,26 @@ impl UiTree {
         viewport_aspect: f64,
         resources: &BTreeMap<String, UiImageBatchResource>,
     ) -> Result<Self, UiPublishError> {
+        Self::built(value, viewport_aspect, resources, false).map(|(tree, _)| tree)
+    }
+
+    /// Like `try_from_json_for_viewport_with_resources`, but a node that cannot
+    /// be accepted is mended or left out and named, and the rest is published.
+    /// A screen of which nothing is left is refused as before.
+    pub fn mended_from_json(
+        value: serde_json::Value,
+        viewport_aspect: f64,
+        resources: &BTreeMap<String, UiImageBatchResource>,
+    ) -> Result<(Self, Vec<UiRepair>), UiPublishError> {
+        Self::built(value, viewport_aspect, resources, true)
+    }
+
+    fn built(
+        value: serde_json::Value,
+        viewport_aspect: f64,
+        resources: &BTreeMap<String, UiImageBatchResource>,
+        mend: bool,
+    ) -> Result<(Self, Vec<UiRepair>), UiPublishError> {
         let aspect = checked_aspect(viewport_aspect)?;
         refuse_empty_screen(&value)?;
         refuse_null_fields(&value)?;
@@ -118,7 +138,12 @@ impl UiTree {
         }
         ensure_non_empty("root id", &raw.id)?;
         ensure_non_empty("root node", &raw.node)?;
-        let children = Parser::new(aspect, resources).nodes(raw.children, Scope::TOP)?;
+        let mut parser = if mend { Parser::mending(aspect, resources) } else { Parser::new(aspect, resources) };
+        let children = parser.nodes(raw.children, Scope::TOP)?;
+        let mut repairs = parser.into_repairs();
+        if children.is_empty() && !repairs.is_empty() {
+            return Err(repairs.swap_remove(0).message.into());
+        }
         validate_background_scopes(&children, &mut Vec::new(), false)?;
 
         let tree = Self {
@@ -132,7 +157,7 @@ impl UiTree {
             budget: raw.budget,
         };
         tree.validate_image_batch_resources(resources)?;
-        Ok(tree)
+        Ok((tree, repairs))
     }
 }
 

@@ -34,7 +34,7 @@ mod text_shadow;
 mod tree;
 mod usage;
 
-pub use capacity::{UiBudget, UiPublishError, UiRejection, ui_contract};
+pub use capacity::{UiBudget, UiPublishError, UiRejection, UiRepair, ui_contract};
 #[cfg(feature = "ui")]
 pub(crate) use image_batch::Resources;
 pub(crate) use image_batch::{MAX_ENCODED_REGISTRY_BYTES, MAX_ENCODED_RESOURCE_BYTES};

@@ -280,6 +280,12 @@ impl Publisher {
     // same declaration lands in the same corner on any screen shape.
     fn validate(&self, _lua: &Lua, value: serde_json::Value) -> Result<UiTree, UiPublishError> {
         let parse = || {
+            if self.errors.borrow().mends_ui() {
+                let world = self.world.borrow();
+                let (tree, repairs) = UiTree::mended_from_json(value, self.viewport.borrow().aspect(), world.ui_images.all())?;
+                self.errors.borrow_mut().mended_ui(world.clock.first_shown(), repairs);
+                return Ok(tree);
+            }
             UiTree::try_from_json_for_viewport_with_resources(value, self.viewport.borrow().aspect(), self.world.borrow().ui_images.all())
         };
         #[cfg(feature = "phase-profile")]

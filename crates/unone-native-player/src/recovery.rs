@@ -92,16 +92,17 @@ pub(crate) fn declaration() -> Value {
 /// every five seconds, counting what it skipped.
 #[derive(Default)]
 pub(crate) struct RecoveryLog {
-    seen: [u64; 3],
-    last_warn: [Option<Instant>; 3],
-    skipped: [u64; 3],
+    seen: [u64; 4],
+    last_warn: [Option<Instant>; 4],
+    skipped: [u64; 4],
 }
 
 impl RecoveryLog {
     pub(crate) fn observe(&mut self, recovered: Option<&RecoveredErrors>, pictures: &PictureErrors, now: Instant) -> Vec<String> {
-        let counts = [recovered.map_or(0, |r| r.ui_rejections), recovered.map_or(0, |r| r.script_errors), pictures.picture_errors];
+        let counts = [recovered.map_or(0, |r| r.ui_rejections), recovered.map_or(0, |r| r.script_errors), pictures.picture_errors,
+            recovered.map_or(0, |r| r.ui_repairs)];
         let mut lines = Vec::new();
-        for kind in 0..3 {
+        for kind in 0..4 {
             let added = counts[kind].saturating_sub(self.seen[kind]);
             self.seen[kind] = counts[kind];
             if added == 0 { continue; }
@@ -115,6 +116,7 @@ impl RecoveryLog {
             let (label, record) = match kind {
                 0 => ("UI publish over capacity; kept the previous screen", json!(recovered.map(|r| &r.last_ui_rejection))),
                 1 => ("Game.update error; skipped the rest of that update", json!(recovered.map(|r| &r.last_script_error))),
+                3 => ("UI node cannot be drawn as written; mended it or left it out", json!(recovered.map(|r| &r.last_ui_repair))),
                 _ => ("UI picture cannot be drawn; left it out", json!(pictures.last_picture_error)),
             };
             let more = if more > 0 { format!(" (+{more} more)") } else { String::new() };

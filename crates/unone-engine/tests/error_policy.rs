@@ -248,3 +248,63 @@ end,update=function(api) end}"#;
     assert!(error.contains("UI_NODE_LIMIT"), "{error}");
     assert_eq!(window(&strict).1..=window(&strict).2, 1..=3);
 }
+
+// A page drawn again every frame, with one bad node while "Narrow" is held:
+// the version of a released game that stopped on every 16:10 screen.
+const NARROW_PAGE: &str = r#"
+return {start=function(api) end,update=function(api)
+    local bad=api.input.isDown('Narrow')
+    api.ui.setRoot({kind='screen',id='screen',node='screen',children={
+        {kind='panel',id='paper',rect={x=0,y=0,width=50,height=50}},
+        {kind='text',id='power',rect={x=5,y=5,width=10,height=5},text='17',style={font_size=bad and -.4 or 2,opacity=bad and 1.2 or 1}},
+        {kind='component',id='card',component='game.card',rect={x=50,y=0,width=50,height=50},children={
+            {kind='text',id='name',rect={x=50,y=5,width=10,height=5},text='Spore'},
+            {kind='panel',id='line',rect={x=50,y=5,width=bad and -3 or 10,height=5}}}},
+    }})
+    api.observation.set('drawn',true)
+end}"#;
+
+#[test]
+fn one_bad_node_never_stops_a_released_game_and_is_told() {
+    let release = json!({"ui_capacity":"keep_previous","script_errors":"continue","max_consecutive_script_errors":60});
+    let mut game = load(NARROW_PAGE, Some(release)).unwrap();
+    assert!(game.tick().unwrap().recovered_errors.is_none(), "a good page repairs nothing");
+    game.set_input("Narrow", true);
+    for _ in 0..200 {
+        game.tick().unwrap();
+    }
+    assert_eq!(ui_ids(&game), ["paper", "power", "card"]);
+    let tree = serde_json::to_value(game.observe().ui.as_ref().unwrap()).unwrap();
+    assert_eq!(tree["children"][1]["style"], json!({"font_size":0.05,"opacity":1.0}));
+    let card = tree["children"][2]["children"].as_array().unwrap();
+    assert_eq!((card.len(), &card[0]["id"]), (1, &json!("name")), "only the node without a shape is left out");
+    let recovered = serde_json::to_value(game.recovered_errors().unwrap()).unwrap();
+    assert_eq!((&recovered["ui_repairs"], &recovered["script_errors"]), (&json!(400), &json!(0)));
+    let last = &recovered["last_ui_repair"];
+    assert_eq!((&last["code"], &last["node"], &last["left_out"]), (&json!("UI_STYLE_INVALID"), &json!("power"), &json!(false)));
+    assert!(last["message"].as_str().unwrap().contains("font_size must be finite and > 0 and <= 100; node=power"));
+    game.set_input("Narrow", false);
+    game.tick().unwrap();
+    assert_eq!(game.recovered_errors().unwrap().ui_repairs, 400);
+}
+
+#[test]
+fn a_bad_node_still_stops_every_strict_run_at_once() {
+    for policy in [None, Some(json!({"ui_capacity":"keep_previous"}))] {
+        let mut game = load(NARROW_PAGE, policy).unwrap();
+        game.tick().unwrap();
+        game.set_input("Narrow", true);
+        let error = game.tick().unwrap_err();
+        assert_eq!(error.code, "LUAU_RUNTIME_ERROR");
+        assert!(error.explanation.contains("UI_STYLE_INVALID: font_size"), "{}", error.explanation);
+    }
+}
+
+#[test]
+fn a_page_of_which_nothing_is_left_is_an_error_as_before() {
+    let script = "return {start=function(api) end,update=function(api) api.ui.setRoot({kind='screen',id='s',node='s',children={{kind='panel',id='p',rect={x=0,y=0,width=-1,height=1}}}}) end}";
+    let mut game = load(script, Some(json!({"script_errors":"continue","max_consecutive_script_errors":3}))).unwrap();
+    game.tick().unwrap();
+    game.tick().unwrap();
+    assert_eq!(game.tick().unwrap_err().code, "SCRIPT_ERROR_LIMIT");
+}

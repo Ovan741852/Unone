@@ -27,6 +27,8 @@ pub enum ScriptErrorPolicy {
     Fail,
     /// The rest of that update is skipped, the frame completes and the next
     /// tick runs `Game.update` again, until too many frames fail in a row.
+    // A page drawn every frame would reach that limit within a second over
+    // one bad node, so `ui.setRoot` mends or leaves out that node instead.
     Continue,
 }
 
@@ -108,6 +110,11 @@ pub struct RecoveredErrors {
     pub ui_rejections: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_ui_rejection: Option<crate::UiRejection>,
+    /// Nodes `ui.setRoot` mended or left out while the rest was published.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub ui_repairs: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_ui_repair: Option<crate::UiRepair>,
     /// Ticks whose `Game.update` failed and was skipped.
     pub script_errors: u64,
     /// Failed ticks in a row, reset by a tick whose update returns.
@@ -121,8 +128,12 @@ impl RecoveredErrors {
     pub(crate) const MAX_MESSAGE_BYTES: usize = 2048;
 
     pub fn is_empty(&self) -> bool {
-        self.ui_rejections == 0 && self.script_errors == 0
+        self.ui_rejections == 0 && self.ui_repairs == 0 && self.script_errors == 0
     }
+}
+
+fn is_zero(count: &u64) -> bool {
+    *count == 0
 }
 
 pub(crate) fn bounded(message: &str) -> String {
@@ -186,6 +197,20 @@ impl ErrorState {
         }
         self.last_ui_rejection = Some(rejection);
         keep
+    }
+
+    /// Whether `ui.setRoot` goes on without a node it cannot accept.
+    pub fn mends_ui(&self) -> bool {
+        self.policy.script_errors == ScriptErrorPolicy::Continue
+    }
+
+    /// Record what a publish mended or left out.
+    pub fn mended_ui(&mut self, frame: u64, repairs: Vec<crate::UiRepair>) {
+        self.recovered.ui_repairs += repairs.len() as u64;
+        // The first one of the publish: later ones often follow from it.
+        if let Some(first) = repairs.into_iter().next() {
+            self.recovered.last_ui_repair = Some(crate::UiRepair { frame: Some(frame), message: bounded(&first.message), ..first });
+        }
     }
 
     /// The snapshot report, absent until the lenient policy recovered once.

@@ -53,6 +53,16 @@ test('warnings are rate limited per kind and summarize what they skipped',()=>{
  assert.equal(h.children[0].hidden,false);
 });
 
+test('a mended page is told to the log and the host, never to the player',()=>{
+ const h=harness(),last={code:'UI_STYLE_INVALID',frame:9,node:'power',left_out:false,message:'UI_STYLE_INVALID: font_size; node=power'};
+ assert.equal(h.reporter.accept(world(0,0,{ui_repairs:1,last_ui_repair:last})),true);
+ for(let n=2;n<=60;n++)h.reporter.accept(world(0,0,{ui_repairs:n,last_ui_repair:last}));
+ assert.equal(h.warnings.length,1,'a page that is bad in every frame warns once in five seconds');
+ assert.match(h.warnings[0],/^UNONE_PLAYER_RECOVERED UI node cannot be drawn as written; mended it or left it out: .*"node":"power"/);
+ assert.equal(h.children.length,0,'no notice over the game');
+ assert.equal(JSON.parse(h.dataset.playerRecoveredErrors).ui_repairs,60);
+});
+
 test('the QA copy follows the consecutive count back to zero without a new warning',()=>{
  const h=harness(),last={frame:30,code:'LUAU_RUNTIME_ERROR',message:'boom'};
  h.reporter.accept(world(0,2,{consecutive_script_errors:2,last_script_error:last}));

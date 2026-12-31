@@ -34,6 +34,8 @@ scheduler stopping, console diagnostics and the stopped screen remain intact.
 
 Recovery follows the authored error policy. Warnings use the existing per-kind
 five-second throttle; hosts collecting crashes should filter `fatal === true`.
+A host that collects warnings too gets `fatal: false` records: `UI_…` codes for a
+screen kept or a node mended or left out, others for a skipped `Game.update`.
 No thrown object, raw diagnostic envelope, arbitrary facts, saves or physical/
 network packets are forwarded. Common credentials, URLs, local paths and email
 patterns are masked. Game-authored error messages may contain application text;

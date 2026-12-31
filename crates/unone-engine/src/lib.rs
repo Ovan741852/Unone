@@ -143,7 +143,7 @@ mod systems;
 mod ui;
 mod ui_cursor;
 mod values;
-pub use ui::{UiImageBatchDefinition, UiImageBatchResource, UiImageTransform, UiPublishError, UiRejection};
+pub use ui::{UiImageBatchDefinition, UiImageBatchResource, UiImageTransform, UiPublishError, UiRejection, UiRepair};
 pub use ui_cursor::{CursorFilter, UiCursor};
 mod coded_error;
 pub use coded_error::CodedError;

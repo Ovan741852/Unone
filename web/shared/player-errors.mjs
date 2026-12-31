@@ -1,7 +1,8 @@
 // Released-player error policy and reporting (docs/player-export.md#runtime-errors).
 // The engine does the recovering, as the export's error_policy allows: it keeps
-// the previous screen when a UI publish is over capacity, and skips the rest of
-// a failing Game.update until too many frames fail in a row. This host makes
+// the previous screen when a UI publish is over capacity, mends or leaves out a
+// single UI node it cannot accept, and skips the rest of a failing Game.update
+// until too many frames fail in a row. This host makes
 // every recovery visible without stopping the game: a rate-limited console
 // warning, a small notice, and document.body.dataset.playerRecoveredErrors.
 const UI_CAPACITY=['fail','keep_previous'],SCRIPT_ERRORS=['fail','continue'],FIELDS=['ui_capacity','script_errors','max_consecutive_script_errors'];
@@ -89,12 +90,13 @@ export function playerErrorPolicy(presentation,search=''){
  return policy.ui_capacity==='fail'&&policy.script_errors==='fail'?null:policy;
 }
 
-const LABEL={ui:'UI publish over capacity; kept the previous screen',script:'Game.update error; skipped the rest of that update'};
+const LABEL={ui:'UI publish over capacity; kept the previous screen',script:'Game.update error; skipped the rest of that update',repair:'UI node cannot be drawn as written; mended it or left it out'};
 // Reads world.recovered_errors from each accepted snapshot. Counters are
 // cumulative per runtime session; a fresh session (restart) starts them over.
 export function createRecoveryReporter({target,log=globalThis.console,now=()=>performance.now(),warnIntervalMs=5000,noticeMs=4000,doc=globalThis.document,schedule=globalThis.setTimeout,cancel=globalThis.clearTimeout,onError=()=>{}}={}){
- let seen={ui:0,script:0},latest=null,notice=null,hideTimer=null,disposed=false;
- const lastWarn={ui:-Infinity,script:-Infinity},skipped={ui:0,script:0};
+ const none=()=>({ui:0,script:0,repair:0});
+ let seen=none(),latest=null,notice=null,hideTimer=null,disposed=false;
+ const lastWarn={ui:-Infinity,script:-Infinity,repair:-Infinity},skipped=none();
  function warn(kind,added,record,at){
   if(at-lastWarn[kind]<warnIntervalMs){skipped[kind]+=added;return;}
   const more=skipped[kind]+added-1;skipped[kind]=0;lastWarn[kind]=at;
@@ -119,19 +121,22 @@ export function createRecoveryReporter({target,log=globalThis.console,now=()=>pe
   accept(world){
    if(disposed)return false;
    const record=world?.recovered_errors;
-   if(!record){seen={ui:0,script:0};return false;}
-   if(record.ui_rejections<seen.ui||record.script_errors<seen.script)seen={ui:0,script:0};
-   const ui=record.ui_rejections-seen.ui,script=record.script_errors-seen.script;
-   if(ui<=0&&script<=0){
+   if(!record){seen=none();return false;}
+   const repairs=record.ui_repairs??0;
+   if(record.ui_rejections<seen.ui||record.script_errors<seen.script||repairs<seen.repair)seen=none();
+   const ui=record.ui_rejections-seen.ui,script=record.script_errors-seen.script,repair=repairs-seen.repair;
+   if(ui<=0&&script<=0&&repair<=0){
     // A returning update resets the consecutive run; keep the QA copy current.
     if(latest&&record.consecutive_script_errors!==latest.consecutive_script_errors){latest=record;if(target?.dataset)target.dataset.playerRecoveredErrors=JSON.stringify(record);}
     return false;
    }
-   const at=now();seen={ui:record.ui_rejections,script:record.script_errors};latest=record;
+   const at=now();seen={ui:record.ui_rejections,script:record.script_errors,repair:repairs};latest=record;
    if(ui>0)warn('ui',ui,record.last_ui_rejection,at);
    if(script>0)warn('script',script,record.last_script_error,at);
+   if(repair>0)warn('repair',repair,record.last_ui_repair,at);
    if(target?.dataset)target.dataset.playerRecoveredErrors=JSON.stringify(record);
-   show(record);
+   // A mended page goes on every frame: the player is not told about it.
+   if(ui>0||script>0)show(record);
    return true;
   },
   report:()=>latest,

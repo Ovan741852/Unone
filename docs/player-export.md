@@ -499,7 +499,18 @@ strict value (`"fail"`; 60), so `{"script_errors":"continue"}` alone keeps
   dropped) and the rest of the update runs. `api.ui.inspect().last_rejection`
   says why: `{code, frame, path, node, used, limit, message}`. See
   [the UI budget contract](ui-slice-and-budget.md). A virtual list window that
-  would overflow keeps its published window. Malformed trees still raise.
+  would overflow keeps its published window.
+- One bad UI node, under `script_errors: "continue"`: `api.ui.setRoot` publishes
+  the rest of the page and returns `true`. A style value outside its range is
+  brought into it (`font_size` 0 or below becomes 0.05); a node that still cannot
+  be accepted (a negative width, a duplicate id, a key its kind does not take) is
+  left out with its children. A page drawn every frame would otherwise reach
+  `max_consecutive_script_errors` within a second and stop the game.
+  `recovered_errors` counts them in `ui_repairs`, and `last_ui_repair` names the
+  first of the last such publish: `{code, frame, node, left_out, message}`. The
+  player sees no notice; the log and `unone-player-error` (`fatal: false`) do.
+  A root that is not a screen, a page of which nothing is left and rules that
+  span several nodes still raise. Strict runs raise at the first bad node.
 - `script_errors: "continue"`: an error escaping `Game.update` skips the rest of
   that update; physics, jobs and the frame still complete, input is consumed,
   and the next tick runs `Game.update` again. When `max_consecutive_script_errors`

@@ -153,6 +153,40 @@ impl UiStyle {
         Ok(())
     }
 
+    /// Brings a style `validate` refuses into its ranges, for a released player
+    /// that goes on: a number to the nearest accepted one, anything else to
+    /// its default. A text without room for its letters becomes tiny.
+    pub(super) fn mend(&mut self) {
+        let clamp = |value: &mut Option<f64>, min: f64, max: f64| *value = value.filter(|v| !v.is_nan()).map(|v| v.clamp(min, max));
+        clamp(&mut self.font_size, Self::SMALLEST_FONT, 100.0);
+        clamp(&mut self.line_height, 0.5, 4.0);
+        clamp(&mut self.letter_spacing, -10.0, 10.0);
+        clamp(&mut self.border_width, 0.0, 100.0);
+        clamp(&mut self.border_radius, 0.0, 100.0);
+        clamp(&mut self.opacity, 0.0, 1.0);
+        self.font_weight = self.font_weight.map(|weight| weight.clamp(100, 900));
+        if let Some(padding) = &mut self.padding {
+            for side in [&mut padding.left, &mut padding.top, &mut padding.right, &mut padding.bottom] {
+                *side = if side.is_nan() { 0.0 } else { side.clamp(0.0, 100.0) };
+            }
+        }
+        for color in [&mut self.color, &mut self.background, &mut self.border_color].into_iter().flatten() {
+            for channel in color {
+                *channel = if channel.is_nan() { 0.0 } else { channel.clamp(0.0, 1.0) };
+            }
+        }
+        if self.overflow == Some(UiTextOverflow::Ellipsis) && self.wrap == Some(UiTextWrap::Word) {
+            self.overflow = None;
+        }
+        self.text_shadow = self.text_shadow.filter(|shadow| shadow.validate().is_ok());
+        // What is left has no nearest value: a font family that names no font.
+        if self.validate().is_err() {
+            self.font_family = None;
+        }
+    }
+
+    const SMALLEST_FONT: f64 = 0.05;
+
     pub(super) fn has_text_fields(&self) -> bool {
         self.text_shadow.is_some()
             || self.font_family.is_some()

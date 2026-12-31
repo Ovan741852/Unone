@@ -46,6 +46,27 @@ impl UiRejection {
     pub const CODES: [&'static str; 4] = ["UI_NODE_LIMIT", "UI_DEPTH_LIMIT", "UI_STRING_LIMIT", "UI_VIRTUAL_ITEM_LIMIT"];
 }
 
+/// A node a released player could not draw as written: its style was brought
+/// into range, or it was left out, and the rest of the screen was published.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct UiRepair {
+    pub code: String,
+    /// Simulation frame of the publish; filled in by the publisher.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frame: Option<u64>,
+    pub node: String,
+    /// Whether the node is missing from the screen.
+    pub left_out: bool,
+    pub message: String,
+}
+
+impl UiRepair {
+    pub(super) fn new(node: String, left_out: bool, message: String) -> Self {
+        let code = message.split(':').next().filter(|code| code.starts_with("UI_") && !code.contains(' ')).unwrap_or("UI_NODE_INVALID");
+        Self { code: code.to_owned(), frame: None, node, left_out, message }
+    }
+}
+
 /// Why `ui.setRoot` refused a tree.
 #[derive(Debug, Clone, PartialEq)]
 pub enum UiPublishError {
