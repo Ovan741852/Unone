@@ -5,7 +5,7 @@
 use unone_engine::{UiCursor, UiNode, UiTree};
 
 use super::{by_line::by_line, ensure_images_supported, kept_batches::{written_out, Contents}, leaves, letters::Letters, looks::{live_leaves, Live, Look, Tiled}, pictures::{self, Pictures, Shown}, pointer::{Canvas, Pointer}, quads::{shape, tile_pipeline, Instance, Sheets, INSTANCE_BYTES}, raster::Rasterizer, tiles::Tiles};
-use crate::{Package, R, beside::Allowance};
+use crate::{Package, R, beside::Allowance, gpu_code::GpuDevice};
 
 /// A leaf by its place in the tree, and each quad of it with what it samples (nothing for a coloured box).
 type Drawn = (usize, Vec<(Option<Source>, Instance)>);
@@ -59,7 +59,7 @@ struct Run {
     count: u32,
 }
 impl Surface {
-    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat, package: &Package) -> R<Self> {
+    pub fn new(device: &GpuDevice, format: wgpu::TextureFormat, package: &Package) -> R<Self> {
         let sheets = Sheets::new(device);
         let pipeline = tile_pipeline(device, format, &sheets.layout);
         Ok(Self {
@@ -357,9 +357,9 @@ mod tests {
         pollster::block_on(async {
             let adapter = wgpu::Instance::default().request_adapter(&wgpu::RequestAdapterOptions::default()).await.unwrap();
             let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor::default()).await.unwrap();
-            let package = crate::Package { on_demand: None, digest: String::new(), files: std::collections::BTreeMap::from([
+            let package = crate::Package { on_demand: None, code: Default::default(), digest: String::new(), files: std::collections::BTreeMap::from([
                 ("content/assets.json".into(), br#"{"assets":[]}"#.to_vec()), ("content/presentation.json".into(), b"{}".to_vec())]) };
-            let mut surface = super::Surface::new(&device, wgpu::TextureFormat::Rgba8UnormSrgb, &package).unwrap();
+            let mut surface = super::Surface::new(&device.clone().into(), wgpu::TextureFormat::Rgba8UnormSrgb, &package).unwrap();
             // A 1000x500 surface packs into a 1024 atlas: "back" and "fill"
             // take all but 42 rows, "mover" (100x50) gets a texture of its own
             // and "label" (100x20, then 120x20) a window in the last rows.

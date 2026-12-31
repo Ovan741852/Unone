@@ -7,7 +7,7 @@ use unone_engine::{
     SpriteResourcePlanUpdate, WorldSnapshot,
 };
 
-use crate::{Package, package::{PackageFile, is_arriving}, asset_groups::{AssetGroups, Fetched}, beside::{Allowance, Beside}, sprite_resources::{Budget, Resources, TextureCatalog, next_epoch}};
+use crate::{Package, gpu_code::{GpuDevice, Group}, package::{PackageFile, is_arriving}, asset_groups::{AssetGroups, Fetched}, beside::{Allowance, Beside}, sprite_resources::{Budget, Resources, TextureCatalog, next_epoch}};
 use super::{Gpu, R, Stats, assets::indexed_texture, material_samplers::MaterialSamplers, scene_copy::SceneCopy, texture_decode::{PixelTexture, Pixels, read_texture}};
 
 /// A decoded picture: its size, GPU bytes and pixels, which one over the budget comes without.
@@ -40,7 +40,7 @@ const IDLE_BYTES: u64 = 64 << 20;
 /// Uploaded textures by asset id, with what each costs.
 pub(super) struct Textures {
     /// The texture, its sampler and its row order, which every textured pipeline binds.
-    layout: wgpu::BindGroupLayout,
+    layout: Group,
     catalog: TextureCatalog,
     /// Bind groups of the resident textures.
     bound: BTreeMap<String, Arc<wgpu::BindGroup>>,
@@ -74,10 +74,10 @@ pub(super) struct Textures {
 
 impl Textures {
     /// The bind group layout of a texture, its sampler and its row order.
-    pub(super) fn create_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
-        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: None,
-            entries: &[
+    pub(super) fn create_layout(device: &GpuDevice) -> Group {
+        device.group(
+            "native-texture",
+            &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
                     visibility: wgpu::ShaderStages::FRAGMENT,
@@ -104,11 +104,11 @@ impl Textures {
                     },
                     count: None,
                 },
-            ],
-        })
+                ],
+        )
     }
 
-    pub(super) fn new(layout: wgpu::BindGroupLayout, catalog: TextureCatalog) -> Self {
+    pub(super) fn new(layout: Group, catalog: TextureCatalog) -> Self {
         Self {
             layout,
             catalog,
@@ -130,7 +130,7 @@ impl Textures {
         }
     }
 
-    pub(super) fn layout(&self) -> &wgpu::BindGroupLayout {
+    pub(super) fn layout(&self) -> &Group {
         &self.layout
     }
 

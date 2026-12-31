@@ -149,18 +149,42 @@ pub(crate) fn material_fragment(material: &ShaderMaterialDefinition) -> String {
     adapted(material, ShaderStage::Fragment, &material.fragment)
 }
 
-pub(crate) fn translate(name: &str, stage: ShaderStage, source: &str) -> Result<Module, String> {
-    let failed = |message: String| format!("SHADER_COMPILE_FAILED: {name}\n{message}");
-    let module =
-        glsl::Frontend::default().parse(&glsl::Options::from(stage), source).map_err(|error| failed(error.emit_to_string(source)))?;
-    valid::Validator::new(valid::ValidationFlags::all(), valid::Capabilities::empty())
-        .validate(&module)
-        .map_err(|error| failed(error.emit_to_string(source)))?;
-    Ok(module)
+/// The function of every stage. Not GLSL's `main`: Metal has no function of that name.
+const ENTRY: &str = "unone_stage";
+
+/// The whole text of one stage, before it is translated.
+#[derive(Clone, Debug)]
+pub struct Source {
+    /// The material it belongs to, for errors.
+    pub name: String,
+    pub stage: ShaderStage,
+    pub text: String,
+}
+
+impl Source {
+    /// The name of the stage's function in a translated module.
+    pub const ENTRY: &str = ENTRY;
+
+    pub(crate) fn new(name: &str, stage: ShaderStage, text: String) -> Self {
+        Self { name: name.into(), stage, text }
+    }
+
+    pub fn translate(&self) -> Result<Module, String> {
+        let failed = |message: String| format!("SHADER_COMPILE_FAILED: {}\n{message}", self.name);
+        let parsed = glsl::Frontend::default().parse(&glsl::Options::from(self.stage), &self.text);
+        let mut module = parsed.map_err(|error| failed(error.emit_to_string(&self.text)))?;
+        valid::Validator::new(valid::ValidationFlags::all(), valid::Capabilities::empty())
+            .validate(&module)
+            .map_err(|error| failed(error.emit_to_string(&self.text)))?;
+        for entry in &mut module.entry_points {
+            entry.name = ENTRY.into();
+        }
+        Ok(module)
+    }
 }
 
 /// The vertex stage of a sprite drawn with a material (the instances of `sprite.wgsl`).
-pub fn sprite_vertex() -> Result<Module, String> {
+pub fn sprite_vertex() -> Source {
     let source = format!(
         "#version 450 core
 {FRAME}{VERTEX}layout(location=0) in vec2 corner;layout(location=1) in vec2 uv;layout(location=2) in vec2 center;layout(location=3) in vec2 size;
@@ -173,10 +197,10 @@ void main(){{
  gl_Position.z=0.505-clamp(layer/1000.0,-900.0,900.0)/2000.0;
 }}"
     );
-    translate("sprite", ShaderStage::Vertex, &source)
+    Source::new("sprite", ShaderStage::Vertex, source)
 }
 
-pub fn sprite_fragment(id: &str, material: &ShaderMaterialDefinition) -> Result<Module, String> {
+pub fn sprite_fragment(id: &str, material: &ShaderMaterialDefinition) -> Source {
     mesh_fragment(id, Some(material), false)
 }
 
@@ -187,7 +211,7 @@ pub(crate) const fn drops(cutout: bool) -> &'static str {
 }
 
 /// The fragment stage of a mesh or a sprite; without a material, texture times colour.
-pub fn mesh_fragment(id: &str, material: Option<&ShaderMaterialDefinition>, cutout: bool) -> Result<Module, String> {
+pub fn mesh_fragment(id: &str, material: Option<&ShaderMaterialDefinition>, cutout: bool) -> Source {
     let shade = match material {
         Some(material) => material_fragment(material),
         None => "vec4 unoneShade(vec2 uv,vec4 color){return color;}".into(),
@@ -206,11 +230,11 @@ void main(){{{FRAGMENT_START}
         varyings(material, "in"),
         drops(cutout),
     );
-    translate(id, ShaderStage::Fragment, &source)
+    Source::new(id, ShaderStage::Fragment, source)
 }
 
 /// The vertex stage of `api.geometry3d` meshes: the material's, or the camera's placement.
-pub fn mesh_vertex(id: &str, material: Option<&ShaderMaterialDefinition>) -> Result<Module, String> {
+pub fn mesh_vertex(id: &str, material: Option<&ShaderMaterialDefinition>) -> Source {
     let attributes: String = material
         .iter()
         .flat_map(|m| &m.attributes)
@@ -241,15 +265,15 @@ void main(){{
         copy(3),
         copy(4),
     );
-    translate(id, ShaderStage::Vertex, &source)
+    Source::new(id, ShaderStage::Vertex, source)
 }
 
 /// Whether a native player can build `material`; what an export checks.
 pub fn check(id: &str, material: &ShaderMaterialDefinition) -> Result<(), String> {
-    mesh_vertex(id, Some(material))?;
+    mesh_vertex(id, Some(material)).translate()?;
     // A material of effect parts may read the piece (fx_age, fx_u, fxParam), which a mesh does not have.
-    match mesh_fragment(id, Some(material), true) {
-        Err(error) => fx_fragment(id, Some(material), true).map(drop).map_err(|_| error),
+    match mesh_fragment(id, Some(material), true).translate() {
+        Err(error) => fx_fragment(id, Some(material), true).and_then(|source| source.translate()).map(drop).map_err(|_| error),
         Ok(_) => Ok(()),
     }
 }

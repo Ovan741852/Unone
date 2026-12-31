@@ -2,6 +2,7 @@
 use unone_engine::UiNode;
 
 use super::raster::LeafBox;
+use crate::gpu_code::{GpuDevice, Group};
 
 /// One drawn rectangle; see ui.wgsl.
 #[repr(C)]
@@ -102,11 +103,11 @@ impl Sheet {
 }
 /// Makes the textures the UI draws from.
 pub(super) struct Sheets {
-    pub(super) layout: wgpu::BindGroupLayout,
+    pub(super) layout: Group,
     sampler: wgpu::Sampler,
 }
 impl Sheets {
-    pub(super) fn new(device: &wgpu::Device) -> Self {
+    pub(super) fn new(device: &GpuDevice) -> Self {
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor { mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() });
         Self { layout: tile_layout(device), sampler }
     }
@@ -134,10 +135,10 @@ impl Sheets {
 }
 
 /// One tile texture and its sampler, read by the fragment shader.
-fn tile_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
-    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("ui"),
-        entries: &[
+fn tile_layout(device: &GpuDevice) -> Group {
+    device.group(
+        "ui",
+        &[
             wgpu::BindGroupLayoutEntry {
                 binding: 0,
                 visibility: wgpu::ShaderStages::FRAGMENT,
@@ -155,49 +156,30 @@ fn tile_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
                 count: None,
             },
         ],
-    })
+    )
 }
 
 /// Instanced tiles: each instance a clip-space rectangle and a texture
 /// window, alpha-blended over the frame.
-pub(super) fn tile_pipeline(device: &wgpu::Device, format: wgpu::TextureFormat, layout: &wgpu::BindGroupLayout) -> wgpu::RenderPipeline {
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("ui"),
-        source: wgpu::ShaderSource::Wgsl(include_str!("../ui.wgsl").into()),
-    });
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+pub(super) fn tile_pipeline(device: &GpuDevice, format: wgpu::TextureFormat, layout: &Group) -> wgpu::RenderPipeline {
+    let program = device.wgsl("ui", include_str!("../ui.wgsl"), &[layout]);
+    program.pipeline(["vs", "fs"], |stages| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("ui tiles"),
-        layout: Some(
-            &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: None,
-                bind_group_layouts: &[Some(layout)],
-                immediate_size: 0,
-            }),
-        ),
-        vertex: wgpu::VertexState {
-            module: &shader,
-            entry_point: Some("vs"),
-            buffers: &[Some(wgpu::VertexBufferLayout {
-                array_stride: INSTANCE_BYTES,
-                step_mode: wgpu::VertexStepMode::Instance,
-                attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x2],
-            })],
-            compilation_options: Default::default(),
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: &shader,
-            entry_point: Some("fs"),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-            compilation_options: Default::default(),
-        }),
+        layout: stages.layout(),
+        vertex: stages.vertex(&[Some(wgpu::VertexBufferLayout {
+            array_stride: INSTANCE_BYTES,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x2],
+        })]),
+        fragment: stages.fragment(&[Some(wgpu::ColorTargetState {
+            format,
+            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+            write_mask: wgpu::ColorWrites::ALL,
+        })]),
         primitive: Default::default(),
         depth_stencil: None,
         multisample: Default::default(),
         multiview_mask: None,
         cache: None,
-    })
+    }))
 }

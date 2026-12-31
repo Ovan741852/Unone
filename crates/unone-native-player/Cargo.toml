@@ -30,6 +30,7 @@ unicode-script = "0.5"
 skrifa = "0.44"
 rodio = "0.22.2"
 [dev-dependencies]
+unone-shader = { path = "../unone-shader", features = ["msl"] }
 naga = { version = "30.0.1", features = ["wgsl-in"] }
 [target.'cfg(not(target_os = "android"))'.dependencies]
 winit = "0.30.12"
@@ -40,6 +41,8 @@ objc2 = "0.6"
 objc2-avf-audio = { version = "0.3", default-features = false, features = ["std", "AVAudioSession", "AVAudioSessionTypes"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
+# Metal's language, to make a game's code ready (src/gpu_code/make.rs).
+unone-shader = { path = "../unone-shader", features = ["msl"] }
 [target.'cfg(target_os = "android")'.dependencies]
 winit = {version = "0.30.12", features = ["android-native-activity"]}
 # The sound output finds Android through it; winit fills it for a NativeActivity, embed.rs for a host app.

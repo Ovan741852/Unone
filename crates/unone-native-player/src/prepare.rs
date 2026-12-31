@@ -12,11 +12,19 @@ const RUNNING: Duration = Duration::from_millis(500);
 
 /// Needs what the game starts with: its metadata, its scripts and the data they read. A picture, a sound, a font or a
 /// model may be missing.
-pub(crate) fn prepare<F>(read: F, mut settings: Settings, store: save::Store, startup: Option<Vec<String>>) -> R<()>
+#[cfg(any(embedded, test))]
+pub(crate) fn prepare<F>(read: F, settings: Settings, store: save::Store, startup: Option<Vec<String>>) -> R<()>
 where
     F: FnMut(&str) -> R<Vec<u8>> + Send + 'static,
 {
-    let package = PackageLoader::open_with_startup(read, startup)?;
+    prepare_opened(PackageLoader::open_with_startup(read, startup)?, settings, store)
+}
+
+/// The same for a package whose manifest was read.
+pub(crate) fn prepare_opened<F>(package: PackageLoader<F>, mut settings: Settings, store: save::Store) -> R<()>
+where
+    F: FnMut(&str) -> R<Vec<u8>> + Send + 'static,
+{
     let turn = Turn::begin(package.digest());
     let package = package.finish()?;
     let Some(ahead) = Ahead::open(&package.0, turn)? else { return Ok(()) };

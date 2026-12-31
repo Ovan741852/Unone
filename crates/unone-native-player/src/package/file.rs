@@ -121,7 +121,7 @@ mod tests {
     #[test]
     fn a_data_file_is_read_beside_the_ticks_or_at_once() {
         for at_once in [true, false] {
-            let package = Package { on_demand: None, digest: String::new(), files: BTreeMap::new() };
+            let package = Package { on_demand: None, code: Default::default(), digest: String::new(), files: BTreeMap::new() };
             let data = OnDemandFiles::one("content/x.bin", b"abc", |_| Ok(b"abc".to_vec()));
             let mut files = DataFiles::new(Arc::new(package), data, at_once);
             let first = files.read("x.bin");

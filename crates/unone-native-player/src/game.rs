@@ -157,7 +157,7 @@ impl Game {
     }
 
     /// A tick nobody plays: without input, and without keeping its save.
-    #[cfg(any(embedded, test))]
+    #[cfg(any(embedded, target_os = "macos", test))]
     pub(crate) fn run_idle(&mut self) -> R<()> {
         self.rules.begin(Turn { input: InputFrame::default(), presenting: true, keeps_save: false });
         self.snapshot = self.rules.take().expect("a tick was begun")?.snapshot;
@@ -297,7 +297,7 @@ mod tests {
         let project = json!({"config":{"name":"viewport","entry_script":"main.luau",
             "systems":{"save":false,"physics2d":false,"physics3d":false}},"scene":{"entities":[]},"script":SCRIPT});
         let files = [("content/project.json".into(), serde_json::to_vec(&project).unwrap())].into();
-        let package = Package { on_demand: None, digest: "fixture".into(), files };
+        let package = Package { on_demand: None, code: Default::default(), digest: "fixture".into(), files };
         let mut settings = Settings { headless: true, fixed_tick: true, frames: 5, input_sequence: inputs.map(Into::into), ..Default::default() };
         Game::start(package.into(), &json!({}), &mut settings, Store::Unavailable("no save".into())).unwrap()
     }

@@ -4,6 +4,7 @@ use std::sync::Arc;
 use unone_engine::{WorldSnapshot, picture::Picture};
 
 use super::{Gpu, Stats, textures::Textures};
+use crate::gpu_code::Group;
 use crate::particles::{Particles, PassTarget, plan_flat, write_flat_instance};
 
 pub(super) struct FlatParticles {
@@ -15,7 +16,7 @@ pub(super) struct FlatParticles {
 }
 
 impl FlatParticles {
-    pub(super) fn new(gpu: &Gpu, camera_layout: &wgpu::BindGroupLayout, texture_layout: &wgpu::BindGroupLayout, white: Arc<wgpu::BindGroup>, samples: u32) -> Self {
+    pub(super) fn new(gpu: &Gpu, camera_layout: &Group, texture_layout: &Group, white: Arc<wgpu::BindGroup>, samples: u32) -> Self {
         let camera = gpu.device().create_buffer(&wgpu::BufferDescriptor {
             label: Some("native-flat-particle-camera"),
             size: 64,

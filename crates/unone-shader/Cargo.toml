@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+# Metal's language too (src/msl.rs), for making a game's code ready where it is published.
+msl = ["naga/msl-out", "naga/wgsl-in"]
+
 [dependencies]
 unone-engine = { path = "../unone-engine", default-features = false }
 # The naga of wgpu 30: a translated module goes to wgpu as it is. naga 30.0.1 does not build with glsl-in alone.

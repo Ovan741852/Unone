@@ -1,12 +1,12 @@
 //! The stages of `api.fx` parts. Their GLSL is the Web player's own (web/renderer/fx.js): one text, so a piece moves the
 //! same way in both players. Only the declarations around it change.
-use naga::{Module, ShaderStage};
+use naga::ShaderStage;
 use unone_engine::{
     ShaderMaterialDefinition,
     fx::{FX_RECORD, MAX_FX_CLOCKS, P_FIRST, PART_HEADER, POINTS, ROW_TEXELS, SLOTS},
 };
 
-use crate::glsl::{FRAGMENT_START, FRAME, PICTURE, draw_block, drops, material_fragment, translate};
+use crate::glsl::{FRAGMENT_START, FRAME, PICTURE, Source, draw_block, drops, material_fragment};
 
 const WEB: &str = include_str!("../../../web/renderer/fx.js");
 /// Texels per row of the table, row and record textures.
@@ -106,7 +106,7 @@ fn varyings(direction: &str) -> String {
 }
 
 /// The vertex stage of a part. Vertex location 0 is (instance, a, b) and 1 the piece's slot, one per drawn piece.
-pub fn fx_vertex(defines: FxDefines) -> Result<Module, String> {
+pub fn fx_vertex(defines: FxDefines) -> Source {
     let web = template("export const FX_VERTEX=`");
     let (declared, code) = web.split_once("flat varying float fx_slot;\n").expect("fx.js declares its varyings first");
     debug_assert!(declared.lines().all(|line| line.starts_with("uniform") || line.starts_with("attribute") || line.contains("varying")));
@@ -124,11 +124,11 @@ layout(location=1) in float fxSlot;
         shared(),
         varyings("out"),
     );
-    translate("fx", ShaderStage::Vertex, &source)
+    Source::new("fx", ShaderStage::Vertex, source)
 }
 
 /// The fragment stage of a part: its scene shader material, or without one the texture, or a soft glow of the shape.
-pub fn fx_fragment(id: &str, material: Option<&ShaderMaterialDefinition>, cutout: bool) -> Result<Module, String> {
+pub fn fx_fragment(id: &str, material: Option<&ShaderMaterialDefinition>, cutout: bool) -> Result<Source, String> {
     let shade = match material {
         None => {
             let web = template("const DEFAULT_FRAGMENT=`");
@@ -155,5 +155,5 @@ void main(){{{FRAGMENT_START}
         varyings("in"),
         drops(cutout),
     );
-    translate(id, ShaderStage::Fragment, &source)
+    Ok(Source::new(id, ShaderStage::Fragment, source))
 }

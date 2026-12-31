@@ -92,7 +92,7 @@ fn a_replay_gets_on_demand_data_as_recorded_or_live_when_asked() {
 fn replay_auto_backend_is_rejected_before_loading_script_or_input_file() {
     // Neither file exists: the stable backend gate must run before either
     // input decoding or Game.start can have observable side effects.
-    let make=|presentation| Package {on_demand: None, digest:"fixture".into(),files:std::collections::BTreeMap::from([
+    let make=|presentation| Package {on_demand: None, code: Default::default(), digest:"fixture".into(),files:std::collections::BTreeMap::from([
         ("content/presentation.json".into(),serde_json::to_vec(&presentation).unwrap())])};
     for (configured,override_backend) in [("auto",None),("cpu",Some("auto".to_owned()))] {
         let settings=Settings {input_sequence:Some("absent-input-sequence.json".into()),
@@ -109,7 +109,7 @@ fn embedded_host_data_is_validated_replaced_and_consumed_once() {
         "config": {"name":"host-bridge","entry_script":"main.luau","systems":{"save":false,"physics2d":false,"physics3d":false}},
         "script": "local count=0; return {start=function() end, update=function(api) local v=api.input.getHostData('room'); if v then count+=1; api.observation.set('last',v.n) end; api.observation.set('count',count) end}"
     });
-    let package = Package { on_demand: None, digest: "fixture".into(), files: std::collections::BTreeMap::from([
+    let package = Package { on_demand: None, code: Default::default(), digest: "fixture".into(), files: std::collections::BTreeMap::from([
         ("content/project.json".into(), serde_json::to_vec(&payload).unwrap())
     ]) };
     let mut app = App::new(package, Default::default(), None, Instant::now(),
@@ -126,7 +126,7 @@ fn embedded_host_data_is_validated_replaced_and_consumed_once() {
 #[test]
 fn interactive_play_runs_the_package_error_policy_and_tool_runs_fail_fast() {
     // Ticks 2..3 publish over the screen's budget; tick 4 raises.
-    let package=||Package {on_demand: None, digest:"fixture".into(),files:std::collections::BTreeMap::from([
+    let package=||Package {on_demand: None, code: Default::default(), digest:"fixture".into(),files:std::collections::BTreeMap::from([
         ("content/project.json".into(),serde_json::to_vec(&json!({
             "config":{"name":"native-error-policy","entry_script":"main.luau","systems":{"save":false,"physics2d":false,"physics3d":false}},
             "script":r#"
@@ -171,7 +171,7 @@ end}"#})).unwrap()),
 fn native_save_is_written_restored_on_the_next_boot_and_untouched_by_replay() {
     let dir=std::env::temp_dir().join(format!("unone-native-save-boot-{}",std::process::id()));
     let _=std::fs::remove_dir_all(&dir);
-    let package=||Package {on_demand: None, digest:"fixture".into(),files:std::collections::BTreeMap::from([("content/project.json".into(),serde_json::to_vec(&json!({
+    let package=||Package {on_demand: None, code: Default::default(), digest:"fixture".into(),files:std::collections::BTreeMap::from([("content/project.json".into(),serde_json::to_vec(&json!({
         "config":{"name":"native-save","entry_script":"main.luau","systems":{"physics2d":false,"physics3d":false}},
         "scene":{"entities":[]},
         "script":r#"
@@ -228,7 +228,7 @@ fn a_failed_headless_run_still_writes_its_report() {
     let dir=std::env::temp_dir().join(format!("unone-native-headless-fail-{}",std::process::id()));
     let _=std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let package=Package {on_demand: None, digest:"fixture".into(),files:std::collections::BTreeMap::from([("content/project.json".into(),serde_json::to_vec(&json!({
+    let package=Package {on_demand: None, code: Default::default(), digest:"fixture".into(),files:std::collections::BTreeMap::from([("content/project.json".into(),serde_json::to_vec(&json!({
         "config":{"name":"native-headless-fail","entry_script":"main.luau","systems":{"save":false,"physics2d":false,"physics3d":false}},
         "script":"local frame=0\nreturn {start=function(api) end,update=function(api) frame+=1 if frame==2 then error('headless boom') end end}"})).unwrap())])};
     let report=dir.join("report.json");
@@ -248,7 +248,7 @@ fn a_failed_headless_run_still_writes_its_report() {
 fn a_pointer_of_the_games_own_has_a_place_only_while_the_mouse_is_over_the_window() {
     use winit::{dpi::PhysicalPosition, event::{DeviceId, Touch, TouchPhase, WindowEvent}};
     let project = json!({"config":{"name":"native-mouse"},"script":"return {start=function() end,update=function() end}"}).to_string().into_bytes();
-    let package = Package { on_demand: None, digest: "fixture".into(), files: std::collections::BTreeMap::from([("content/project.json".into(), project)]) };
+    let package = Package { on_demand: None, code: Default::default(), digest: "fixture".into(), files: std::collections::BTreeMap::from([("content/project.json".into(), project)]) };
     let settings = Settings { headless: true, ..Default::default() };
     let mut app = App::new(package, settings, None, Instant::now(), save::Store::desktop()).unwrap();
     let snapshot = app.snapshot().clone();

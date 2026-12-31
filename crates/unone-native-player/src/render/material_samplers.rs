@@ -9,6 +9,7 @@ use unone_engine::{DataTexture, DataTextureFormat, ShaderMaterialDefinition, Sha
 use unone_shader::SAMPLER_ROWS;
 use wgpu::util::DeviceExt;
 
+use crate::gpu_code::{GpuDevice, Group};
 use super::{Gpu, R, Stats, scene_copy::SceneCopy};
 
 /// A picture and the buffer that says whether its rows are stored bottom first.
@@ -162,7 +163,7 @@ fn rows(gpu: &Gpu, bottom_first: f32) -> wgpu::Buffer {
 
 /// A texture and a sampler for each of the material's samplers, then their row orders. Nothing is filtered: 32-bit
 /// floats cannot be.
-pub(super) fn sampler_layout(device: &wgpu::Device, material: &ShaderMaterialDefinition) -> wgpu::BindGroupLayout {
+pub(super) fn sampler_layout(device: &GpuDevice, material: &ShaderMaterialDefinition) -> Group {
     let entry = |binding, ty| wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::VERTEX_FRAGMENT, ty, count: None };
     let mut entries = Vec::new();
     for (i, sampler) in (0u32..).zip(material.samplers.values()) {
@@ -180,7 +181,7 @@ pub(super) fn sampler_layout(device: &wgpu::Device, material: &ShaderMaterialDef
         min_binding_size: wgpu::BufferSize::new(32),
     };
     entries.push(entry(SAMPLER_ROWS, rows));
-    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("native-material-samplers"), entries: &entries })
+    device.group("native-material-samplers", &entries)
 }
 
 /// Each picture's row order is copied out of the buffer made with it.

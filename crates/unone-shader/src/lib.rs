@@ -11,9 +11,11 @@
 mod adapt;
 mod fx;
 mod glsl;
+#[cfg(feature = "msl")]
+pub mod msl;
 
 pub use fx::{FX_SHARED_BYTES, FX_TABLE_WIDTH, FxDefines, fx_fragment, fx_vertex};
-pub use glsl::{Draw, check, draw_bytes, mesh_fragment, mesh_vertex, sprite_fragment, sprite_vertex};
+pub use glsl::{Draw, Source, check, draw_bytes, mesh_fragment, mesh_vertex, sprite_fragment, sprite_vertex};
 pub use naga;
 
 /// Texture coordinates and colour come first in every program; a mesh material's varyings follow.

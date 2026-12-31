@@ -8,6 +8,7 @@ use unone_engine::{
 };
 use unone_shader::{Draw, FX_SHARED_BYTES, FX_TABLE_WIDTH, FxDefines};
 
+use crate::gpu_code::Group;
 use super::{
     Gpu, R, Stats,
     programs::{Blend, Look, Programs, Retained, Shape, Wanted, cutoff},
@@ -73,7 +74,7 @@ struct Part {
 }
 
 pub(super) struct Effects2d {
-    layout: wgpu::BindGroupLayout,
+    layout: Group,
     shared: wgpu::Buffer,
     tables: [Table; 3],
     group: Option<wgpu::BindGroup>,
@@ -135,7 +136,7 @@ fn program<'a>(defines: FxDefines, part: &FxPart, s: &'a WorldSnapshot, seen: bo
 }
 
 /// The programs of every kind the scene has, with live pieces or without.
-#[cfg(any(embedded, test))]
+#[cfg(any(embedded, target_os = "macos", test))]
 pub(super) fn wanted(s: &WorldSnapshot) -> R<Vec<Wanted<'_>>> {
     let Some(wire) = &s.fx_draw else { return Ok(Vec::new()) };
     let (texels, members) = (numbers(&wire.bytes.texels), numbers(&wire.bytes.members));
@@ -144,7 +145,7 @@ pub(super) fn wanted(s: &WorldSnapshot) -> R<Vec<Wanted<'_>>> {
 }
 
 impl Effects2d {
-    pub(super) fn new(gpu: &Gpu, layout: wgpu::BindGroupLayout) -> Self {
+    pub(super) fn new(gpu: &Gpu, layout: Group) -> Self {
         let shared = gpu.device().create_buffer(&wgpu::BufferDescriptor {
             label: Some("native-fx-shared"),
             size: FX_SHARED_BYTES as u64,

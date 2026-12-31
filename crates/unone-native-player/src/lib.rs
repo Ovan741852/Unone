@@ -38,10 +38,11 @@ mod captures;
 mod controls;
 mod frame_log;
 mod game;
+mod gpu_code;
 mod heap_dumps;
 mod pace;
 mod package;
-#[cfg(any(embedded, test))]
+#[cfg(any(embedded, target_os = "macos", test))]
 mod prepare;
 mod settings;
 #[cfg(any(embedded, test))]
@@ -122,6 +123,18 @@ fn emit(v: &Value) {
     }
 }
 
+/// Reads the files of the package in `root`, and none outside it.
+fn package_reader(root: &Path) -> R<impl FnMut(&str) -> R<Vec<u8>> + Send + use<>> {
+    let base = root.canonicalize().map_err(|e| e.to_string())?;
+    Ok(move |p: &str| {
+        let path = base.join(p).canonicalize().map_err(|e| e.to_string())?;
+        if !path.starts_with(&base) {
+            return Err("NATIVE_PATH_ESCAPE".into());
+        }
+        std::fs::read(path).map_err(|e| e.to_string())
+    })
+}
+
 pub fn desktop() -> R<()> {
     if std::env::args().nth(1).as_deref() == Some("--describe") {
         let descriptor = describe::descriptor();
@@ -136,14 +149,13 @@ pub fn desktop() -> R<()> {
         .to_path_buf();
     let args: Vec<_> = std::env::args().skip(1).collect();
     let (root, settings, report) = parse_args(root, &args)?;
-    let base = root.canonicalize().map_err(|e| e.to_string())?;
-    let read = move |p: &str| -> R<Vec<u8>> {
-        let path = base.join(p).canonicalize().map_err(|e| e.to_string())?;
-        if !path.starts_with(&base) {
-            return Err("NATIVE_PATH_ESCAPE".into());
-        }
-        std::fs::read(path).map_err(|e| e.to_string())
-    };
+    if let Some(file) = &settings.ready_code {
+        #[cfg(target_os = "macos")]
+        return gpu_code::make::make(&root, settings.ready_code_sdk.as_deref().unwrap_or("iphoneos"), file);
+        #[cfg(not(target_os = "macos"))]
+        return Err(format!("READY_CODE_UNSUPPORTED: {}: only a Mac has the compiler", file.display()));
+    }
+    let read = package_reader(&root)?;
     // Interactive play opens its window first and shows the startup screen
     // while it loads; tool runs start directly and exit with any error.
     if !tool_run(&settings) {

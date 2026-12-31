@@ -90,7 +90,7 @@ impl AssetGroups {
 
     #[cfg(test)]
     pub(crate) fn none() -> Self {
-        let package = Package { on_demand: None, digest: String::new(), files: BTreeMap::new() };
+        let package = Package { on_demand: None, code: Default::default(), digest: String::new(), files: BTreeMap::new() };
         Self::new(&package, &[], Budget::default()).unwrap()
     }
 
@@ -233,7 +233,7 @@ mod tests {
 
     fn package() -> Package {
         let plan = json!({"version":1,"groups":{"town":["tree","bell"],"cave":["bat","tree"],"menu":["logo"]},"startup":["menu"]});
-        Package { on_demand: None, digest: String::new(), files: BTreeMap::from([
+        Package { on_demand: None, code: Default::default(), digest: String::new(), files: BTreeMap::from([
             (PLAN_PATH.to_owned(), serde_json::to_vec(&plan).unwrap()), ("content/bell.mp3".to_owned(), vec![0; 5]),
         ]) }
     }

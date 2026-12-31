@@ -2,6 +2,7 @@
 //! and FXAA, drawn from the rendered scene.
 use wgpu::util::DeviceExt;
 
+use crate::gpu_code::{GpuDevice, Group, Program};
 use super::{
     clock::GpuClock,
     gpu::BRIGHT_FORMAT,
@@ -35,8 +36,8 @@ pub(super) struct PostChain {
 /// The passes' programs, for a scene in one format and a surface in another.
 #[derive(Clone)]
 pub(super) struct PostPrograms {
-    layout: wgpu::BindGroupLayout,
-    look_layout: wgpu::BindGroupLayout,
+    layout: Group,
+    look_layout: Group,
     extract: wgpu::RenderPipeline,
     blur: wgpu::RenderPipeline,
     composite: wgpu::RenderPipeline,
@@ -46,14 +47,11 @@ pub(super) struct PostPrograms {
 }
 
 impl PostPrograms {
-    pub(super) fn new(device: &wgpu::Device, scene_format: wgpu::TextureFormat, surface_format: wgpu::TextureFormat) -> Self {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("native-bloom"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../bloom.wgsl").into()),
-        });
+    pub(super) fn new(device: &GpuDevice, scene_format: wgpu::TextureFormat, surface_format: wgpu::TextureFormat) -> Self {
         let (layout, look_layout) = PostChain::layouts(device);
         let glow_format = PostChain::glow_format(scene_format);
-        let (plain, look) = (&[&layout][..], &[&layout, &look_layout][..]);
+        let program = |groups| device.wgsl("native-bloom", include_str!("../bloom.wgsl"), groups);
+        let (plain, look) = (&program(&[&layout]), &program(&[&layout, &look_layout]));
         let passes = [
             (plain, "extract", glow_format, "native-bloom-extract-pipeline"),
             (plain, "blur", glow_format, "native-bloom-blur-pipeline"),
@@ -61,8 +59,8 @@ impl PostPrograms {
             (plain, "fxaa", surface_format, "native-fxaa-pipeline"),
         ];
         let built = in_parallel(passes.len(), usize::MAX, |i| {
-            let (layouts, entry, format, label) = passes[i];
-            PostChain::pipeline(device, layouts, &shader, entry, format, label)
+            let (program, entry, format, label) = passes[i];
+            PostChain::pipeline(device, program, entry, format, label)
         });
         let [extract, blur, composite, fxaa] = built.try_into().expect("one program a pass");
         Self { extract, blur, composite, fxaa, layout, look_layout, scene_format, surface_format }
@@ -149,46 +147,25 @@ impl PostChain {
     }
 
     fn pipeline(
-        device: &wgpu::Device,
-        layouts: &[&wgpu::BindGroupLayout],
-        shader: &wgpu::ShaderModule,
+        device: &GpuDevice,
+        program: &Program<'_>,
         entry: &'static str,
         format: wgpu::TextureFormat,
         label: &'static str,
     ) -> wgpu::RenderPipeline {
-        let groups: Vec<_> = layouts.iter().map(|layout| Some(*layout)).collect();
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        // Every pass, the composite included, samples its inputs in
+        // framebuffer row order, so the image keeps its orientation.
+        program.pipeline(["vs_texel", entry], |stages| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(label),
-            bind_group_layouts: &groups,
-            immediate_size: 0,
-        });
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some(label),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: shader,
-                // Every pass, the composite included, samples its inputs in
-                // framebuffer row order, so the image keeps its orientation.
-                entry_point: Some("vs_texel"),
-                buffers: &[],
-                compilation_options: Default::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: shader,
-                entry_point: Some(entry),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: Default::default(),
-            }),
+            layout: stages.layout(),
+            vertex: stages.vertex(&[]),
+            fragment: stages.fragment(&[Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })]),
             primitive: wgpu::PrimitiveState::default(),
             depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
             multiview_mask: None,
             cache: None,
-        })
+        }))
     }
 
     fn bind_group(
@@ -259,7 +236,7 @@ impl PostChain {
 
     /// The passes' bind group layouts: image, glow, sampler and params;
     /// then the composite's scene depth and look uniform.
-    fn layouts(device: &wgpu::Device) -> (wgpu::BindGroupLayout, wgpu::BindGroupLayout) {
+    fn layouts(device: &GpuDevice) -> (Group, Group) {
         let texture_entry = |binding| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
@@ -280,36 +257,24 @@ impl PostChain {
             },
             count: None,
         };
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("native-bloom-bindings"),
-            entries: &[
-                texture_entry(0),
-                texture_entry(1),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-                uniform_entry(3),
-            ],
-        });
-        let look_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("native-post-look"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Depth,
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                uniform_entry(1),
-            ],
-        });
+        let sampler_entry = wgpu::BindGroupLayoutEntry {
+            binding: 2,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+            count: None,
+        };
+        let depth_entry = wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Depth,
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        };
+        let layout = device.group("native-bloom-bindings", &[texture_entry(0), texture_entry(1), sampler_entry, uniform_entry(3)]);
+        let look_layout = device.group("native-post-look", &[depth_entry, uniform_entry(1)]);
         (layout, look_layout)
     }
 
@@ -474,7 +439,7 @@ mod tests {
                 format: wgpu::TextureFormat::Depth32Float,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING, view_formats: &[],
             }).create_view(&Default::default());
-            let programs = super::PostPrograms::new(&device, super::BRIGHT_FORMAT, wgpu::TextureFormat::Rgba8UnormSrgb);
+            let programs = super::PostPrograms::new(&device.clone().into(), super::BRIGHT_FORMAT, wgpu::TextureFormat::Rgba8UnormSrgb);
             let mut post = super::PostChain::new(&device, programs, super::Sizes { scene: [4, 4], surface: [6, 6] }, &depth);
             let declared = super::PostSettings { fxaa: true, ..Default::default() };
             post.configure(&queue, declared, [0.5, 1., 0.1, 100.], true);

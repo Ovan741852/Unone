@@ -3,6 +3,7 @@
 use unone_engine::{Geometry3DAddress, Geometry3DFilter, WorldSnapshot};
 
 use super::{Gpu, textures::{Sampling, Textures}};
+use crate::gpu_code::Group;
 use crate::particles::{Particles, PassTarget, plan_overlay, stage_camera, write_overlay_instance};
 
 /// As the UI shows an image: a sheet's cells are rarely drawn at their size.
@@ -15,7 +16,7 @@ pub(super) struct ParticleOverlay {
 }
 
 impl ParticleOverlay {
-    pub(super) fn new(gpu: &Gpu, camera_layout: &wgpu::BindGroupLayout, texture_layout: &wgpu::BindGroupLayout, white: std::sync::Arc<wgpu::BindGroup>) -> Self {
+    pub(super) fn new(gpu: &Gpu, camera_layout: &Group, texture_layout: &Group, white: std::sync::Arc<wgpu::BindGroup>) -> Self {
         let camera = gpu.device().create_buffer(&wgpu::BufferDescriptor {
             label: Some("native-particle-overlay-stage"),
             size: 64,

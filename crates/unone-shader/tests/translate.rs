@@ -20,7 +20,7 @@ fn uniforms_are_written_where_the_program_reads_them() {
         "uniforms": {"a": 1.5, "b": [2, 3, 4], "c": 5, "d": [6, 7], "e": [8, 9, 10, 11], "f": 12}}));
     let bytes = draw_bytes(Draw { alpha_cutoff: -1., ..Default::default() }, Some(&m), |_| None);
     let first = [("a", 1.5f32), ("b", 2.), ("c", 5.), ("d", 6.), ("e", 8.), ("f", 12.)];
-    let offsets = offsets(&mesh_fragment("m", Some(&m), false).unwrap());
+    let offsets = offsets(&mesh_fragment("m", Some(&m), false).translate().unwrap());
     for (name, value) in first {
         let at = offsets.iter().find(|(n, _)| n == name).unwrap().1 as usize;
         assert_eq!(f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()), value, "{name} at {at}");
@@ -36,7 +36,7 @@ fn a_mesh_material_brings_its_vertex_stage_attributes_and_varyings() {
         "attributes": [{"name": "fold", "size": 3}, {"name": "trait", "size": 2}],
         "varyings": [{"name": "lit", "size": 1, "interpolation": "flat"}]}));
     check("paper", &m).unwrap();
-    let inputs = &mesh_vertex("paper", Some(&m)).unwrap().entry_points[0].function.arguments.len();
+    let inputs = &mesh_vertex("paper", Some(&m)).translate().unwrap().entry_points[0].function.arguments.len();
     assert_eq!(*inputs, 3 + 2 + 5);
 }
 
@@ -71,7 +71,7 @@ fn a_mesh_material_reads_its_samplers_in_both_stages() {
         "samplers": {"foam": {"source": {"asset": "texture://foam"}}, "heights": {}}}));
     check("sea", &m).unwrap();
     // In the order of their names: a picture and a way to read it each, then the rows.
-    let fragment = mesh_fragment("sea", Some(&m), false).unwrap();
+    let fragment = mesh_fragment("sea", Some(&m), false).translate().unwrap();
     let mut bound: Vec<u32> =
         fragment.global_variables.iter().filter_map(|(_, v)| v.binding.filter(|b| b.group == 3).map(|b| b.binding)).collect();
     bound.sort_unstable();
@@ -119,9 +119,9 @@ fn a_sampler_in_the_wrong_place_is_still_an_error() {
 fn an_effect_material_may_read_the_piece() {
     let m = material(serde_json::json!({"fragment":
         "vec4 unoneShade(vec2 uv,vec4 color){return vec4(color.rgb,color.a*fx_u*fxParam(2)*smoothstep(0.0,fx_end,fx_age));}"}));
-    fx_fragment("trail", Some(&m), false).unwrap();
+    fx_fragment("trail", Some(&m), false).unwrap().translate().unwrap();
     check("trail", &m).unwrap();
-    fx_fragment("fx", None, false).unwrap();
+    fx_fragment("fx", None, false).unwrap().translate().unwrap();
 }
 
 /// Every shape with every path, plane and flag it can have.
@@ -136,12 +136,12 @@ fn every_part_program_translates() {
                 for &flag in flags(shape) {
                     let header = [shape, 1, 8, flag, plane, 0, 0, 0, path, 1, plane, 1].map(|n| n as f32);
                     let defines = FxDefines::new(&header);
-                    fx_vertex(defines).unwrap_or_else(|e| panic!("{defines:?}: {}", &e[..e.len().min(900)]));
+                    fx_vertex(defines).translate().map(drop).unwrap_or_else(|e| panic!("{defines:?}: {}", &e[..e.len().min(900)]));
                     seen.insert(defines);
                 }
             }
         }
     }
     assert_eq!(seen.len(), 3 * 6 * 19);
-    sprite_vertex().unwrap();
+    sprite_vertex().translate().unwrap();
 }

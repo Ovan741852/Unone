@@ -6,6 +6,7 @@ use wgpu::util::DeviceExt;
 
 use unone_engine::WorldSnapshot;
 
+use crate::gpu_code::{GpuDevice, Group, Program};
 use super::{Gpu, R, Stats, stats::Phase, program_builder::depth_state, programs::Programs, textures::{TextureResidency, Textures}};
 
 /// A run of sprites, with the pipeline and uniforms of its shader material.
@@ -53,7 +54,7 @@ pub(super) struct Sprites2d {
 
 impl Sprites2d {
     /// `samples` is the world pass's MSAA sample count.
-    pub(super) fn new(gpu: &Gpu, camera_layout: &wgpu::BindGroupLayout, texture_layout: &wgpu::BindGroupLayout, samples: u32) -> Self {
+    pub(super) fn new(gpu: &Gpu, camera_layout: &Group, texture_layout: &Group, samples: u32) -> Self {
         let device = gpu.device();
         let camera = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("native-sprite-camera"),
@@ -69,8 +70,8 @@ impl Sprites2d {
                 resource: camera.as_entire_binding(),
             }],
         });
-        let layouts = [Some(camera_layout), Some(texture_layout)];
-        let pipelines = [false, true].map(|depth| sprite_pipeline(device, &layouts, gpu.scene_format(), samples, depth));
+        let program = device.wgsl("native-sprite", include_str!("../sprite.wgsl"), &[camera_layout, texture_layout]);
+        let pipelines = [false, true].map(|depth| sprite_pipeline(device, &program, gpu.scene_format(), samples, depth));
         let quad_vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("native-sprite-quad"),
             contents: bytemuck::cast_slice(&[
@@ -179,57 +180,39 @@ impl Sprites2d {
 }
 
 fn sprite_pipeline(
-    device: &wgpu::Device,
-    layouts: &[Option<&wgpu::BindGroupLayout>],
+    device: &GpuDevice,
+    program: &Program<'_>,
     format: wgpu::TextureFormat,
     samples: u32,
     depth: bool,
 ) -> wgpu::RenderPipeline {
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("native-sprite"),
-        source: wgpu::ShaderSource::Wgsl(include_str!("../sprite.wgsl").into()),
-    });
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    program.pipeline(["vs", "fs"], |stages| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("native-sprite-pipeline"),
-        layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("native-sprite-layout"),
-            bind_group_layouts: layouts,
-            immediate_size: 0,
-        })),
-        vertex: wgpu::VertexState {
-            module: &shader,
-            entry_point: Some("vs"),
-            buffers: &[
-                Some(wgpu::VertexBufferLayout {
-                    array_stride: 16,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0=>Float32x2,1=>Float32x2],
-                }),
-                Some(wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<crate::sprites::Instance>() as u64,
-                    step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &wgpu::vertex_attr_array![2=>Float32x2,3=>Float32x2,4=>Float32,5=>Float32,6=>Float32x4,7=>Float32],
-                }),
-            ],
-            compilation_options: Default::default(),
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: &shader,
-            entry_point: Some("fs"),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-            compilation_options: Default::default(),
-        }),
+        layout: stages.layout(),
+        vertex: stages.vertex(&[
+            Some(wgpu::VertexBufferLayout {
+                array_stride: 16,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &wgpu::vertex_attr_array![0=>Float32x2,1=>Float32x2],
+            }),
+            Some(wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<crate::sprites::Instance>() as u64,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &wgpu::vertex_attr_array![2=>Float32x2,3=>Float32x2,4=>Float32,5=>Float32,6=>Float32x4,7=>Float32],
+            }),
+        ]),
+        fragment: stages.fragment(&[Some(wgpu::ColorTargetState {
+            format,
+            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+            write_mask: wgpu::ColorWrites::ALL,
+        })]),
         primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
         // The whole quad writes depth, its empty corners too, as in the Web player.
         depth_stencil: depth.then(|| depth_state(true)),
         multisample: wgpu::MultisampleState { count: samples, ..Default::default() },
         multiview_mask: None,
         cache: None,
-    })
+    }))
 }
 
 #[cfg(test)]

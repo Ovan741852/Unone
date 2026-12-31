@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use unone_engine::WindowsGpuMemory;
 
-use crate::host::SharedWindow;
+use crate::{gpu_code::{GpuDevice, Group, ReadyCode}, host::SharedWindow};
 use super::{R, clock::GpuClock, pipeline::srgb_to_linear, program_store::ProgramStore};
 
 pub(super) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -17,7 +17,7 @@ pub(super) const BRIGHT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba1
 pub(super) struct Msaa {
     color: wgpu::TextureView,
     depth: wgpu::TextureView,
-    resolve_layout: wgpu::BindGroupLayout,
+    resolve_layout: Group,
     resolve_group: wgpu::BindGroup,
     resolve_pipeline: wgpu::RenderPipeline,
     format: wgpu::TextureFormat,
@@ -55,34 +55,25 @@ impl Msaa {
         })
     }
 
-    pub(super) fn new(device: &wgpu::Device, size: [u32; 2], format: wgpu::TextureFormat) -> Self {
+    pub(super) fn new(device: &GpuDevice, size: [u32; 2], format: wgpu::TextureFormat) -> Self {
         let (color, depth) = Self::targets(device, size, format);
-        let resolve_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let depths = wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Depth,
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: true,
+            },
+            count: None,
+        };
+        let resolve_layout = device.group("native-msaa-depth-resolve", &[depths]);
+        let program = device.wgsl("native-msaa-depth-resolve", include_str!("../depth_resolve.wgsl"), &[&resolve_layout]);
+        let resolve_pipeline = program.pipeline(["vs", "fs"], |stages| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("native-msaa-depth-resolve"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Depth,
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: true,
-                },
-                count: None,
-            }],
-        });
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("native-msaa-depth-resolve"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../depth_resolve.wgsl").into()),
-        });
-        let resolve_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("native-msaa-depth-resolve"),
-            layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("native-msaa-depth-resolve"),
-                bind_group_layouts: &[Some(&resolve_layout)],
-                immediate_size: 0,
-            })),
-            vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs"), buffers: &[], compilation_options: Default::default() },
-            fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs"), targets: &[], compilation_options: Default::default() }),
+            layout: stages.layout(),
+            vertex: stages.vertex(&[]),
+            fragment: stages.fragment(&[]),
             primitive: wgpu::PrimitiveState::default(),
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
@@ -94,7 +85,7 @@ impl Msaa {
             multisample: wgpu::MultisampleState::default(),
             multiview_mask: None,
             cache: None,
-        });
+        }));
         let resolve_group = Self::resolve_group(device, &resolve_layout, &depth);
         Self { color, depth, resolve_layout, resolve_group, resolve_pipeline, format }
     }
@@ -129,14 +120,14 @@ impl Msaa {
 pub(crate) struct Device {
     instance: wgpu::Instance,
     pub(super) adapter: wgpu::Adapter,
-    pub(super) device: wgpu::Device,
+    pub(super) device: GpuDevice,
     queue: wgpu::Queue,
     pub(super) programs: Arc<ProgramStore>,
 }
 
 impl Device {
-    /// `surface`: what the adapter has to be able to draw into.
-    pub(super) async fn open(instance: wgpu::Instance, surface: Option<&wgpu::Surface<'static>>, memory_profile: WindowsGpuMemory) -> R<Self> {
+    /// `surface`: what the adapter has to be able to draw into. `code`: what was made ready for the package.
+    pub(super) async fn open(instance: wgpu::Instance, surface: Option<&wgpu::Surface<'static>>, memory_profile: WindowsGpuMemory, code: &ReadyCode) -> R<Self> {
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::HighPerformance,
@@ -149,7 +140,7 @@ impl Device {
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("Unone native player"),
-                required_features: crate::ktx2::features(&adapter) | adapter.features() & GpuClock::FEATURE,
+                required_features: crate::ktx2::features(&adapter) | adapter.features() & GpuClock::FEATURE | GpuDevice::features(&adapter),
                 required_limits: wgpu::Limits::downlevel_defaults()
                     .using_resolution(adapter.limits()),
                 experimental_features: wgpu::ExperimentalFeatures::disabled(),
@@ -161,7 +152,7 @@ impl Device {
             })
             .await
             .map_err(|e| e.to_string())?;
-        Ok(Self { instance, adapter, device, queue, programs: Arc::default() })
+        Ok(Self { instance, adapter, device: GpuDevice::new(device, code.clone()), queue, programs: Arc::default() })
     }
 }
 
@@ -189,7 +180,7 @@ pub struct Gpu {
     instance: wgpu::Instance,
     window: SharedWindow,
     adapter: wgpu::Adapter,
-    device: wgpu::Device,
+    device: GpuDevice,
     queue: wgpu::Queue,
     programs: Arc<ProgramStore>,
     config: wgpu::SurfaceConfiguration,
@@ -202,18 +193,18 @@ pub struct Gpu {
     memory_profile: WindowsGpuMemory,
 }
 impl Gpu {
-    pub async fn new(window: SharedWindow, memory_profile: WindowsGpuMemory) -> R<Self> {
-        Self::on(window, memory_profile, None).await
+    pub async fn new(window: SharedWindow, memory_profile: WindowsGpuMemory, code: &ReadyCode) -> R<Self> {
+        Self::on(window, memory_profile, code, None).await
     }
     /// The same on a device that was opened before the window.
-    pub(crate) async fn on(window: SharedWindow, memory_profile: WindowsGpuMemory, ready: Option<Device>) -> R<Self> {
+    pub(crate) async fn on(window: SharedWindow, memory_profile: WindowsGpuMemory, code: &ReadyCode, ready: Option<Device>) -> R<Self> {
         let instance = ready.as_ref().map_or_else(wgpu::Instance::default, |ready| ready.instance.clone());
         let surface = instance
             .create_surface(window.clone())
             .map_err(|e| e.to_string())?;
         let Device { instance, adapter, device, queue, programs } = match ready {
             Some(ready) => ready,
-            None => Device::open(instance, Some(&surface), memory_profile).await?,
+            None => Device::open(instance, Some(&surface), memory_profile, code).await?,
         };
         let name = format!("{:?}", adapter.get_info());
         let size = window.inner_size();
@@ -255,7 +246,7 @@ impl Gpu {
         self.config.height = height;
         self.surface.configure(&self.device, &self.config);
     }
-    pub(super) fn device(&self) -> &wgpu::Device {
+    pub(super) fn device(&self) -> &GpuDevice {
         &self.device
     }
     pub(super) fn queue(&self) -> &wgpu::Queue {
@@ -330,7 +321,7 @@ impl Gpu {
 }
 /// What the startup screen draws through.
 pub struct Target<'a> {
-    pub device: &'a wgpu::Device,
+    pub device: &'a GpuDevice,
     pub queue: &'a wgpu::Queue,
     pub surface: &'a wgpu::Surface<'static>,
     pub config: &'a wgpu::SurfaceConfiguration,

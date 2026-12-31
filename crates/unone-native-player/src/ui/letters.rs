@@ -213,7 +213,7 @@ pub(super) mod tests {
             let package = empty_package(json!({}));
             let adapter = wgpu::Instance::default().request_adapter(&wgpu::RequestAdapterOptions::default()).await.unwrap();
             let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor::default()).await.unwrap();
-            let surface = || Surface::new(&device, wgpu::TextureFormat::Rgba8UnormSrgb, &package).unwrap();
+            let surface = || Surface::new(&device.clone().into(), wgpu::TextureFormat::Rgba8UnormSrgb, &package).unwrap();
             let draw = |surface: &mut Surface, tree: &UiTree| {
                 surface.prepare(&device, &queue, Some(tree), &Default::default(), 512, 256, &package).unwrap();
                 pollster::block_on(drawn_over_blue(&device, &queue, surface))

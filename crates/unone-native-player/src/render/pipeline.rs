@@ -176,7 +176,7 @@ mod tests {
     fn a_post_pass_counts_as_declared_while_it_is_off() {
         let declares = |config: serde_json::Value| {
             let project = serde_json::to_vec(&serde_json::json!({"config": config, "scene": {}})).unwrap();
-            super::declares_post(&crate::Package { files: [("content/project.json".into(), project)].into(), digest: String::new(), on_demand: None })
+            super::declares_post(&crate::Package { files: [("content/project.json".into(), project)].into(), digest: String::new(), on_demand: None, code: Default::default() })
         };
         let pipeline = |passes: serde_json::Value| serde_json::json!({"render_pipeline": {"version": 1, "passes": passes}});
         assert!(!declares(serde_json::json!({})));

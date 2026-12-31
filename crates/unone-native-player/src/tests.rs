@@ -20,7 +20,7 @@ fn gui_executable_path_accepts_a_shallow_runtime() {
 #[test]
 fn native_runtime_starts_with_declared_shader_materials_so_game_can_receive_their_status() {
     let make = |scene| Package {
-        on_demand: None,
+        on_demand: None, code: Default::default(),
         files: std::collections::BTreeMap::from([("content/project.json".into(), serde_json::to_vec(&serde_json::json!({
             "config":{"name":"native-shader-gate","entry_script":"main.luau"},
             "script":"return {start=function(api) end,update=function(api,dt) end}",
@@ -41,7 +41,7 @@ fn a_precompiled_package_runs_like_its_source() {
         "local M = {n = 1}\nfunction M.step(dt) M.n = (M.n * 1.0001 + dt * 7) % 1000 end\nreturn M".to_string())]);
     let config = serde_json::json!({"name":"native-bytecode","entry_script":"scripts/main.luau"});
     let source = Package {
-        on_demand: None,
+        on_demand: None, code: Default::default(),
         files: std::collections::BTreeMap::from([("content/project.json".into(),
             serde_json::to_vec(&serde_json::json!({"config":config,"script":main,"script_modules":modules})).unwrap())]),
         digest: "source".into(),
@@ -53,7 +53,7 @@ fn a_precompiled_package_runs_like_its_source() {
         "script_bytecode":{"source":"script.luaubc","format":entry.format,"byte_length":entry.bytes.len()},
         "script_module_bytecode":{"source":"script-modules.luaubc","format":compiled.format,"byte_length":compiled.bytes.len(),"modules":compiled.modules}});
     let precompiled = Package {
-        on_demand: None,
+        on_demand: None, code: Default::default(),
         files: std::collections::BTreeMap::from([("content/project.json".into(), serde_json::to_vec(&payload).unwrap()),
             ("content/script.luaubc".into(), entry.bytes), ("content/script-modules.luaubc".into(), compiled.bytes)]),
         digest: "precompiled".into(),
@@ -69,7 +69,7 @@ fn a_precompiled_package_runs_like_its_source() {
 #[test]
 fn native_runtime_executes_builtin_passes_and_rejects_extensions() {
     let package = |passes: serde_json::Value| Package {
-        on_demand: None,
+        on_demand: None, code: Default::default(),
         files: std::collections::BTreeMap::from([("content/project.json".into(), serde_json::to_vec(&serde_json::json!({
             "config":{"name":"native-pipeline-gate","entry_script":"main.luau",
                 "render_pipeline":{"version":1,"passes":passes}},
@@ -118,7 +118,7 @@ fn runtime_meshes_are_admitted_with_either_camera() {
 
 #[test]
 fn native_core_prepare_uses_verified_manifest_and_never_infers_gpu_readiness() {
-    let package=Package {on_demand: None, files:std::collections::BTreeMap::from([
+    let package=Package {on_demand: None, code: Default::default(), files:std::collections::BTreeMap::from([
         ("content/project.json".into(),serde_json::to_vec(&serde_json::json!({
             "config":{"name":"manifest-catalog","entry_script":"main.luau"},
             "asset_catalog":[{"id":"forged","kind":"texture2d"}],

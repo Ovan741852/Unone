@@ -41,6 +41,8 @@ use pace::Pace;
 use particle_overlay::ParticleOverlay;
 use pipeline::PipelineFrame;
 pub(crate) use pipeline::srgb_to_linear;
+#[cfg(target_os = "macos")]
+pub(crate) use program_store::in_parallel;
 use post::{PostChain, Sizes};
 pub(crate) use scene2d::ensure_supported as ensure_scene_supported;
 use scene2d::{Scene2d, Space};
@@ -98,7 +100,7 @@ pub struct Renderer {
 
 impl Renderer {
     pub async fn new(window: SharedWindow, package: &Package, memory_profile: WindowsGpuMemory) -> R<Self> {
-        Self::with_gpu(Gpu::new(window, memory_profile).await?, package)
+        Self::with_gpu(Gpu::new(window, memory_profile, &package.code).await?, package)
     }
 
     /// Builds the pipelines and package resources on a GPU context that may

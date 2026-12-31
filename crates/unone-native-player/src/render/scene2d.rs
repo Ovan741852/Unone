@@ -7,7 +7,7 @@ use unone_engine::{
 };
 use unone_shader::Draw;
 
-use crate::{lod::View, sprites::Run};
+use crate::{gpu_code::Group, lod::View, sprites::Run};
 use super::{
     clock::GpuClock,
     Gpu, R, Stats,
@@ -56,7 +56,7 @@ pub(super) struct Scene2d {
     programs: Programs,
     /// Made for the first scene that has particles and no 3D camera.
     particles: Option<FlatParticles>,
-    layouts: [wgpu::BindGroupLayout; 2],
+    layouts: [Group; 2],
     white: std::sync::Arc<wgpu::BindGroup>,
     samples: u32,
     batches: Batches,
@@ -72,7 +72,7 @@ pub(super) struct Scene2d {
 
 impl Scene2d {
     /// `samples` is the world pass's MSAA sample count.
-    pub(super) fn new(gpu: &Gpu, camera_layout: &wgpu::BindGroupLayout, texture_layout: &wgpu::BindGroupLayout, white: std::sync::Arc<wgpu::BindGroup>, samples: u32) -> Self {
+    pub(super) fn new(gpu: &Gpu, camera_layout: &Group, texture_layout: &Group, white: std::sync::Arc<wgpu::BindGroup>, samples: u32) -> Self {
         let tables = effect_tables_layout(gpu.device());
         Self {
             sprites: Sprites2d::new(gpu, camera_layout, texture_layout, samples),

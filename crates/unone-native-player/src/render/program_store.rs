@@ -11,6 +11,7 @@ use std::{
 
 use unone_engine::ShaderMaterialDefinition;
 
+use crate::gpu_code::GpuDevice;
 use super::{
     R,
     post::PostPrograms,
@@ -59,7 +60,7 @@ impl ProgramStore {
     }
 
     /// The post chain's programs, built unless they are there or on their way.
-    pub(super) fn post(&self, device: &wgpu::Device, scene_format: wgpu::TextureFormat, surface_format: wgpu::TextureFormat) -> PostPrograms {
+    pub(super) fn post(&self, device: &GpuDevice, scene_format: wgpu::TextureFormat, surface_format: wgpu::TextureFormat) -> PostPrograms {
         let slot = lock(&self.post).entry([scene_format, surface_format]).or_default().clone();
         slot.get_or_init(|| PostPrograms::new(device, scene_format, surface_format)).clone()
     }
@@ -83,7 +84,7 @@ fn same(a: Option<&ShaderMaterialDefinition>, b: Option<&ShaderMaterialDefinitio
 }
 
 /// `work` for each number below `count`, spread over the cores, `most` at once; the results keep their order.
-pub(super) fn in_parallel<T: Send>(count: usize, most: usize, work: impl Fn(usize) -> T + Sync) -> Vec<T> {
+pub(crate) fn in_parallel<T: Send>(count: usize, most: usize, work: impl Fn(usize) -> T + Sync) -> Vec<T> {
     let next = AtomicUsize::new(0);
     let take = || {
         let numbers = std::iter::repeat_with(|| next.fetch_add(1, Ordering::Relaxed)).take_while(|&i| i < count);

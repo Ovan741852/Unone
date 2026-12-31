@@ -338,6 +338,30 @@ It builds what the game shows, and what its materials say they will need or are
 [guessed to](geometry3d.md#shader-programs); a player that opens the game before
 that is done takes over the programs as they come.
 
+### Shader code made ready for iPhones
+
+Most of those seconds go into reading each shader's text. On a Mac with Xcode and its Metal toolchain the desktop player
+does that once for everybody:
+
+```sh
+unone-native-player --root game --ready-code game/ready-code.bin
+```
+
+It runs the game as `unone_player_prepare` and a player's first two seconds do, without a window or a save, and compiles
+every text the game draws with. `--ready-code-sdk` says what for: `iphoneos` (unless said; iOS 15 and later),
+`iphonesimulator` or `macosx`. Two to seven seconds a game, 0.1 to 1.3 MB. It ends with
+`UNONE_NATIVE_REPORT {"ready_code": {"texts": 50, "bytes": 504301, "skipped": []}}`.
+
+The file lies beside `export.json` and is not listed there: the game is the same with it and without it. The code of a text
+is found by a hash of the text, of what it reads and of how it was translated. So a file of another engine version, or of
+another version of the game, is used as far as it fits, and never wrongly. What is not in it is compiled on the device as
+before; stderr says so once for each shader (`READY_CODE_MISSING`), also when the driver refuses some of it
+(`READY_CODE_REFUSED`) or the file is no such file (`READY_CODE_INVALID`). A run's `--report` has `ready_code` with how
+often it was `found` and what was `missing`.
+
+Make it again when the App gets another engine, if the engine's own shaders changed: `missing` tells. Android and Windows
+have no such file ([why](decisions/0065-shader-code-is-made-ready-where-a-game-is-published.md#elsewhere)).
+
 ## Screen shape
 
 The official players read the project's `display` (see

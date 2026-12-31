@@ -3,7 +3,7 @@
 use resvg::usvg;
 
 use super::screen::{Fonts, Look, Screen, markup};
-use crate::{R, render::Target};
+use crate::{R, gpu_code::{GpuDevice, Group}, render::Target};
 
 /// Rasterizes the screen and draws it as one full-window texture.
 #[derive(Default)]
@@ -12,7 +12,7 @@ pub(super) struct Painter {
 }
 struct PainterGpu {
     pipeline: wgpu::RenderPipeline,
-    layout: wgpu::BindGroupLayout,
+    layout: Group,
     sampler: wgpu::Sampler,
     texture: Option<(wgpu::Texture, wgpu::BindGroup, [u32; 2])>,
 }
@@ -32,10 +32,10 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f };
 ";
 
 impl PainterGpu {
-    fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("startup screen"),
-            entries: &[
+    fn new(device: &GpuDevice, format: wgpu::TextureFormat) -> Self {
+        let layout = device.group(
+            "startup screen",
+            &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
                     visibility: wgpu::ShaderStages::FRAGMENT,
@@ -44,24 +44,19 @@ impl PainterGpu {
                 },
                 wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
             ],
-        });
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("startup screen"), source: wgpu::ShaderSource::Wgsl(SHADER.into()) });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        );
+        let program = device.wgsl("startup screen", SHADER, &[&layout]);
+        let pipeline = program.pipeline(["vs", "fs"], |stages| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("startup screen"),
-            layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&layout)], immediate_size: 0 })),
-            vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs"), buffers: &[], compilation_options: Default::default() },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs"),
-                targets: &[Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
-                compilation_options: Default::default(),
-            }),
+            layout: stages.layout(),
+            vertex: stages.vertex(&[]),
+            fragment: stages.fragment(&[Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })]),
             primitive: Default::default(),
             depth_stencil: None,
             multisample: Default::default(),
             multiview_mask: None,
             cache: None,
-        });
+        }));
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor::default());
         Self { pipeline, layout, sampler, texture: None }
     }

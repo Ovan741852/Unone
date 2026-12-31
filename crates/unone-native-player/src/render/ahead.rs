@@ -37,10 +37,10 @@ pub(crate) fn built(device: &Device) -> usize {
     device.programs.count()
 }
 
-#[cfg(any(embedded, test))]
+#[cfg(any(embedded, target_os = "macos", test))]
 pub(crate) use building::{Ahead, Turn};
 
-#[cfg(any(embedded, test))]
+#[cfg(any(embedded, target_os = "macos", test))]
 mod building {
     use std::collections::BTreeSet;
 
@@ -104,12 +104,14 @@ mod building {
     pub(crate) struct Ahead {
         builder: Builder,
         turn: Turn,
+        /// It is for everyone who will play the game, not for one player who opens it soon (gpu_code::make).
+        for_all: bool,
     }
 
     impl Ahead {
         /// Opens a device for `package` and leaves it for the player. None when the turn is over.
         pub(crate) fn open(package: &Package, turn: Turn) -> R<Option<Self>> {
-            let device = pollster::block_on(Device::open(wgpu::Instance::default(), None, WindowsGpuMemory::default()))?;
+            let device = pollster::block_on(Device::open(wgpu::Instance::default(), None, WindowsGpuMemory::default(), &package.code))?;
             let bright = keeps_bright_light(package).then(|| bright_format(&device.adapter)).flatten();
             let format = bright.unwrap_or(VIEW_FORMAT);
             let samples = samples(&device.adapter, format, presentation_flag(package, "antialias"));
@@ -127,7 +129,7 @@ mod building {
                 let build = move || drop(device.programs.post(&device.device, format, VIEW_FORMAT));
                 let _ = std::thread::Builder::new().name("unone-program".into()).spawn(build);
             }
-            Ok(Some(Self { builder, turn }))
+            Ok(Some(Self { builder, turn, for_all: package.code.is_making() }))
         }
 
         /// Whether the game need not run on: a player opened it, or another is made ready.
@@ -148,7 +150,7 @@ mod building {
 
         /// What the scene of `s` will need, for `build_foreseen`.
         pub(crate) fn foresee(&self, s: &WorldSnapshot) -> R<Foreseen> {
-            let shaded = wanted(s)?.iter().any(|wanted| wanted.look.shape == Shape::Mesh && wanted.material.is_some());
+            let shaded = self.for_all || wanted(s)?.iter().any(|wanted| wanted.look.shape == Shape::Mesh && wanted.material.is_some());
             Ok(Foreseen::of(s, shaded))
         }
 

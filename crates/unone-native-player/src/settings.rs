@@ -38,6 +38,10 @@ pub(crate) struct Settings {
     pub(crate) frame_log: Option<PathBuf>,
     /// `--heap-dumps`: a folder that gets what the scripts hold after every round.
     pub(crate) heap_dumps: Option<PathBuf>,
+    /// `--ready-code`, macOS: nothing is played; the file gets the code the game draws with (gpu_code::make).
+    pub(crate) ready_code: Option<PathBuf>,
+    /// `--ready-code-sdk`: what it is made for; iphoneos unless said.
+    pub(crate) ready_code_sdk: Option<String>,
     pub(crate) disable_lod: bool,
     /// `--rules auto|beside|inline`: whether a tick runs beside the drawing.
     pub(crate) rules: Mode,
@@ -65,6 +69,8 @@ impl Settings {
             "--error-policy" => self.error_policy = Some(v.to_owned()),
             "--rules" => self.rules = Mode::parse(v).ok_or("INVALID_RULES: use auto, beside or inline")?,
             "--heap-dumps" => self.heap_dumps = Some(PathBuf::from(v)),
+            "--ready-code" => self.ready_code = Some(PathBuf::from(v)),
+            "--ready-code-sdk" => self.ready_code_sdk = Some(v.to_owned()),
             "--frame-log" => self.frame_log = Some(PathBuf::from(v)),
             "--save" => self.save = Some(PathBuf::from(v)),
             "--input-sequence" => self.input_sequence = Some(PathBuf::from(v)),
@@ -187,6 +193,7 @@ const WITH_VALUE: &[&str] = &[
     "--seconds", "--capture-dir", "--root", "--frames", "--warmup", "--seed", "--report", "--prewarm-ticks",
     "--width", "--height", "--input-sequence", "--spatial-backend", "--save", "--error-policy",
     "--pixel-ratio", "--capture-frame", "--rules", "--frame-log", "--heap-dumps",
+    "--ready-code", "--ready-code-sdk",
 ];
 
 /// Parse the desktop command line. `root` is the package directory unless

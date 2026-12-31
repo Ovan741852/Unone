@@ -271,7 +271,7 @@ mod tests {
 
     #[test]
     fn a_host_picture_draws_once_the_app_supplies_it() {
-        let package = Package { on_demand: None, digest: String::new(), files: BTreeMap::from([
+        let package = Package { on_demand: None, code: Default::default(), digest: String::new(), files: BTreeMap::from([
             ("content/assets.json".into(), br#"{"assets":[]}"#.to_vec()), ("content/presentation.json".into(), b"{}".to_vec())]) };
         let mut raster = Rasterizer::new(&package).unwrap();
         let tree = unone_engine::UiTree::from_json(serde_json::json!({"kind":"screen","id":"s","node":"s","children":[
@@ -293,7 +293,7 @@ mod tests {
     fn a_picture_still_being_downloaded_leaves_its_place_empty() {
         let card = std::sync::Arc::new(std::sync::Mutex::new(None::<Vec<u8>>));
         let disk = std::sync::Arc::clone(&card);
-        let mut package = Package { on_demand: None, digest: String::new(), files: BTreeMap::from([
+        let mut package = Package { on_demand: None, code: Default::default(), digest: String::new(), files: BTreeMap::from([
             ("content/assets.json".into(), br#"{"assets":[{"kind":"texture2d","id":"asset://card","source":"card.png"}]}"#.to_vec()),
             ("content/presentation.json".into(), b"{}".to_vec())]) };
         let mut png = Vec::new();
@@ -315,7 +315,7 @@ mod tests {
 
     #[test]
     fn a_ktx2_picture_is_read_when_the_ui_first_shows_it_and_stands_upright() {
-        let package = Package { on_demand: None, digest: String::new(), files: BTreeMap::from([
+        let package = Package { on_demand: None, code: Default::default(), digest: String::new(), files: BTreeMap::from([
             ("content/assets.json".into(), br#"{"assets":[{"kind":"texture2d","id":"asset://card","source":"card.ktx2"}]}"#.to_vec()),
             ("content/presentation.json".into(), b"{}".to_vec()),
             ("content/card.ktx2".into(), ktx2::tests::SQUARE.to_vec()),

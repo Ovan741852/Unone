@@ -3,6 +3,7 @@ use std::{collections::BTreeMap,sync::Arc};
 use unone_engine::ProjectedBatch;
 use wgpu::util::DeviceExt;
 use sha2::{Digest,Sha256};
+use crate::gpu_code::{GpuDevice,Group};
 
 struct Record {
     vertices:wgpu::Buffer,indices:wgpu::Buffer,vertex_capacity:usize,index_capacity:usize,
@@ -13,7 +14,7 @@ struct Record {
 }
 pub(crate) struct Projected {
     pipelines:[wgpu::RenderPipeline;4],records:BTreeMap<String,Record>,order:Vec<String>,
-    material_layout:wgpu::BindGroupLayout,samplers:[wgpu::Sampler;4],
+    material_layout:Group,samplers:[wgpu::Sampler;4],
     uploaded:u64,triangles:u64,draws:u64,
 }
 // Core limits a world's live projected payload to 64 MiB. Keep some upload
@@ -38,31 +39,26 @@ fn material_params(batch:&ProjectedBatch)->[f32;8] {[batch.alpha_cutoff,if batch
 fn material_key(batch:&ProjectedBatch)->(bool,bool,bool,bool,u32,bool) {(batch.color_mode==unone_engine::ProjectedColorMode::Encoded,batch.filter==unone_engine::ProjectedFilter::Linear,batch.sampling_space==unone_engine::ProjectedSamplingSpace::Encoded,batch.address_mode==unone_engine::ProjectedAddressMode::Repeat,batch.alpha_cutoff.to_bits(),batch.alpha_compare==unone_engine::ProjectedAlphaCompare::Greater)}
 impl Projected {
     pub fn retained_bytes(&self)->usize {self.records.values().map(|r|r.vertex_capacity+r.index_capacity).sum()}
-    pub fn new(device:&wgpu::Device,format:wgpu::TextureFormat,texture_layout:&wgpu::BindGroupLayout)->Self {
-        let shader=device.create_shader_module(wgpu::ShaderModuleDescriptor {label:Some("projected-passthrough"),
-            source:wgpu::ShaderSource::Wgsl(include_str!("projected.wgsl").into())});
-        let material_layout=device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {label:Some("projected-material-layout"),entries:&[
+    pub fn new(device:&GpuDevice,format:wgpu::TextureFormat,texture_layout:&Group)->Self {
+        let material_layout=device.group("projected-material-layout",&[
             wgpu::BindGroupLayoutEntry {binding:0,visibility:wgpu::ShaderStages::FRAGMENT,ty:wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),count:None},
             wgpu::BindGroupLayoutEntry {binding:1,visibility:wgpu::ShaderStages::FRAGMENT,ty:wgpu::BindingType::Buffer {ty:wgpu::BufferBindingType::Uniform,has_dynamic_offset:false,min_binding_size:wgpu::BufferSize::new(32)},count:None},
-        ]});
+        ]);
         let samplers=std::array::from_fn(|i|{let filter=if i&1==0 {wgpu::FilterMode::Nearest}else{wgpu::FilterMode::Linear};
             let address=if i&2==0 {wgpu::AddressMode::ClampToEdge}else{wgpu::AddressMode::Repeat};
             device.create_sampler(&wgpu::SamplerDescriptor {label:Some("projected-filter"),mag_filter:filter,min_filter:filter,address_mode_u:address,address_mode_v:address,..Default::default()})});
-        let layout=device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {label:Some("projected-layout"),
-            bind_group_layouts:&[Some(texture_layout),Some(&material_layout)],immediate_size:0});
-        let pipelines=std::array::from_fn(|bits|device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label:Some("projected-clip4-uv2-rgba4"),layout:Some(&layout),
-            vertex:wgpu::VertexState {module:&shader,entry_point:Some("vs"),
-                buffers:&[Some(wgpu::VertexBufferLayout {array_stride:40,step_mode:wgpu::VertexStepMode::Vertex,
-                    attributes:&wgpu::vertex_attr_array![0=>Float32x4,1=>Float32x2,2=>Float32x4]})],compilation_options:Default::default()},
-            fragment:Some(wgpu::FragmentState {module:&shader,entry_point:Some("fs"),targets:&[Some(wgpu::ColorTargetState {
-                format,blend:None,write_mask:wgpu::ColorWrites::ALL})],compilation_options:Default::default()}),
+        let program=device.wgsl("projected-passthrough",include_str!("projected.wgsl"),&[texture_layout,&material_layout]);
+        let pipelines=std::array::from_fn(|bits|program.pipeline(["vs","fs"],|stages|device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label:Some("projected-clip4-uv2-rgba4"),layout:stages.layout(),
+            vertex:stages.vertex(&[Some(wgpu::VertexBufferLayout {array_stride:40,step_mode:wgpu::VertexStepMode::Vertex,
+                attributes:&wgpu::vertex_attr_array![0=>Float32x4,1=>Float32x2,2=>Float32x4]})]),
+            fragment:stages.fragment(&[Some(wgpu::ColorTargetState {format,blend:None,write_mask:wgpu::ColorWrites::ALL})]),
             primitive:wgpu::PrimitiveState {cull_mode:None,..Default::default()},
             depth_stencil:Some(wgpu::DepthStencilState {format:wgpu::TextureFormat::Depth32Float,
                 depth_write_enabled:Some(bits&2!=0),depth_compare:Some(if bits&1!=0 {wgpu::CompareFunction::Less} else {wgpu::CompareFunction::Always}),
                 stencil:Default::default(),bias:Default::default()}),
             multisample:Default::default(),multiview_mask:None,cache:None,
-        }));
+        })));
         Self {pipelines,material_layout,samplers,records:BTreeMap::new(),order:Vec::new(),uploaded:0,triangles:0,draws:0}
     }
     fn material(&self,device:&wgpu::Device,batch:&ProjectedBatch)->wgpu::BindGroup {
@@ -150,12 +146,13 @@ impl Projected {
         pollster::block_on(async {
             let adapter=wgpu::Instance::default().request_adapter(&wgpu::RequestAdapterOptions::default()).await.unwrap();
             let (device,queue)=adapter.request_device(&wgpu::DeviceDescriptor::default()).await.unwrap();
-            let layout=device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {label:None,entries:&[
+            let device=GpuDevice::from(device);
+            let layout=device.group("test",&[
                 wgpu::BindGroupLayoutEntry {binding:0,visibility:wgpu::ShaderStages::FRAGMENT,
                     ty:wgpu::BindingType::Texture {sample_type:wgpu::TextureSampleType::Float {filterable:true},view_dimension:wgpu::TextureViewDimension::D2,multisampled:false},count:None},
                 wgpu::BindGroupLayoutEntry {binding:2,visibility:wgpu::ShaderStages::FRAGMENT,
                     ty:wgpu::BindingType::Buffer {ty:wgpu::BufferBindingType::Uniform,has_dynamic_offset:false,min_binding_size:None},count:None},
-            ]});
+            ]);
             let rows=device.create_buffer_init(&wgpu::util::BufferInitDescriptor {label:None,contents:&[0;16],usage:wgpu::BufferUsages::UNIFORM});
             let texture=device.create_texture(&wgpu::TextureDescriptor {label:None,size:wgpu::Extent3d {width:1,height:1,depth_or_array_layers:1},mip_level_count:1,sample_count:1,
                 dimension:wgpu::TextureDimension::D2,format:wgpu::TextureFormat::Rgba8Unorm,usage:wgpu::TextureUsages::TEXTURE_BINDING,view_formats:&[]});

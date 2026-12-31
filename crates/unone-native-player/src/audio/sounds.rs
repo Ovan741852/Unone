@@ -98,7 +98,7 @@ mod tests {
         // A decoder test must not depend on the CI machine having speakers.
         let wav = b"RIFF\x24\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x44\xac\x00\x00\x88\x58\x01\x00\x02\x00\x10\x00data\x00\x00\x00\x00".to_vec();
         let assets = br#"{"assets":[{"id":"audio://tone","kind":"audio","source":"tone.wav"}]}"#.to_vec();
-        let package = Package { on_demand: None, digest: String::new(), files: BTreeMap::from([
+        let package = Package { on_demand: None, code: Default::default(), digest: String::new(), files: BTreeMap::from([
             ("content/assets.json".into(), assets), ("content/tone.wav".into(), wav)]) };
         let mut sounds = Sounds::declared(Arc::new(package)).unwrap();
         assert_eq!(sounds.count(), 1);

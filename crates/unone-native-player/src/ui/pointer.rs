@@ -235,7 +235,7 @@ mod tests {
             let mut png = Vec::new();
             picture.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
             let package = crate::Package {
-                on_demand: None,
+                on_demand: None, code: Default::default(),
                 digest: String::new(),
                 files: std::collections::BTreeMap::from([
                     (
@@ -246,7 +246,7 @@ mod tests {
                     ("content/hand.png".into(), png),
                 ]),
             };
-            let mut surface = super::super::Surface::new(&device, wgpu::TextureFormat::Rgba8UnormSrgb, &package).unwrap();
+            let mut surface = super::super::Surface::new(&device.clone().into(), wgpu::TextureFormat::Rgba8UnormSrgb, &package).unwrap();
             let second = cursor(
                 json!({"width": 20, "hotspot_x": 0, "hotspot_y": 0, "size": 20, "source": {"x": 20, "y": 0, "width": 20, "height": 20}}),
             );

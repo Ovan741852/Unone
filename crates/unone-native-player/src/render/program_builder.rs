@@ -2,22 +2,23 @@
 use std::sync::Arc;
 
 use unone_engine::ShaderMaterialDefinition;
-use unone_shader::{FIRST_ATTRIBUTE, FIRST_INSTANCE, naga::Module};
+use unone_shader::{FIRST_ATTRIBUTE, FIRST_INSTANCE, Source};
 use wgpu::VertexFormat;
 
+use crate::gpu_code::{GpuDevice, Group};
 use super::{R, gpu::DEPTH_FORMAT, material_samplers::sampler_layout, program_store::ProgramStore, programs::{Blend, Look, Shape}};
 
 /// What every pipeline is built with.
 #[derive(Clone)]
 pub(super) struct Builder {
-    device: wgpu::Device,
+    device: GpuDevice,
     pub(super) programs: Arc<ProgramStore>,
     format: wgpu::TextureFormat,
     samples: u32,
-    /// Groups 0 to 2, for the layouts of materials with samplers.
-    pub(super) groups: [wgpu::BindGroupLayout; 3],
-    layout: wgpu::PipelineLayout,
-    effect_layout: wgpu::PipelineLayout,
+    /// Groups 0 to 2.
+    pub(super) groups: [Group; 3],
+    /// Group 3 of an effect.
+    tables: Group,
 }
 
 fn uniform(binding: u32, dynamic: bool) -> wgpu::BindGroupLayoutEntry {
@@ -30,7 +31,7 @@ fn uniform(binding: u32, dynamic: bool) -> wgpu::BindGroupLayoutEntry {
 }
 
 /// Group 3: the effect table, the rows, the records and the shared numbers.
-pub(super) fn effect_tables_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+pub(super) fn effect_tables_layout(device: &GpuDevice) -> Group {
     let table = |binding| wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -41,38 +42,21 @@ pub(super) fn effect_tables_layout(device: &wgpu::Device) -> wgpu::BindGroupLayo
         },
         count: None,
     };
-    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("native-fx-tables"),
-        entries: &[table(0), table(1), table(2), uniform(3, false)],
-    })
+    device.group("native-fx-tables", &[table(0), table(1), table(2), uniform(3, false)])
 }
 
 impl Builder {
     pub(super) fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         programs: Arc<ProgramStore>,
         format: wgpu::TextureFormat,
-        texture_layout: &wgpu::BindGroupLayout,
-        tables: &wgpu::BindGroupLayout,
+        texture_layout: &Group,
+        tables: &Group,
         samples: u32,
     ) -> Self {
-        let group_layout = |label, dynamic| {
-            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(label), entries: &[uniform(0, dynamic)] })
-        };
-        let groups = [group_layout("native-shader-frame", false), group_layout("native-shader-draw", true), texture_layout.clone()];
-        let layout = |label, groups: &[Option<&wgpu::BindGroupLayout>]| {
-            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(label), bind_group_layouts: groups, immediate_size: 0 })
-        };
-        let [a, b, c] = groups.each_ref().map(Some);
-        Self {
-            device: device.clone(),
-            programs,
-            format,
-            samples,
-            layout: layout("native-shader-layout", &[a, b, c]),
-            effect_layout: layout("native-fx-layout", &[a, b, c, Some(tables)]),
-            groups,
-        }
+        let group = |label, dynamic| device.group(label, &[uniform(0, dynamic)]);
+        let groups = [group("native-shader-frame", false), group("native-shader-draw", true), texture_layout.clone()];
+        Self { device: device.clone(), programs, format, samples, groups, tables: tables.clone() }
     }
 
     /// The program of `look`: a new one, or the one already built or being built for this device.
@@ -94,48 +78,29 @@ impl Builder {
         let id = look.material.as_deref().unwrap_or("engine");
         let cutout = look.blend == Blend::Cutout;
         let (vertex, fragment) = match look.shape {
-            Shape::Sprite => (unone_shader::sprite_vertex()?, unone_shader::mesh_fragment(id, material, cutout)?),
-            Shape::Mesh => (unone_shader::mesh_vertex(id, material)?, unone_shader::mesh_fragment(id, material, cutout)?),
-            Shape::Effect(defines) => (unone_shader::fx_vertex(defines)?, unone_shader::fx_fragment(id, material, cutout)?),
+            Shape::Sprite => (unone_shader::sprite_vertex(), unone_shader::mesh_fragment(id, material, cutout)),
+            Shape::Mesh => (unone_shader::mesh_vertex(id, material), unone_shader::mesh_fragment(id, material, cutout)),
+            Shape::Effect(defines) => (unone_shader::fx_vertex(defines), unone_shader::fx_fragment(id, material, cutout)?),
         };
-        let module = |module: Module| {
-            device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some(id),
-                source: wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(module)),
-            })
+        let fourth = match (look.shape, material) {
+            (Shape::Effect(_), _) => Some(self.tables.clone()),
+            (_, Some(material)) if !material.samplers.is_empty() => Some(sampler_layout(device, material)),
+            _ => None,
         };
-        let (vertex, fragment) = (module(vertex), module(fragment));
+        let groups: Vec<_> = self.groups.iter().chain(&fourth).collect();
         let vertices = Vertices::of(look.shape, material);
-        let sampled = material.filter(|m| !m.samplers.is_empty()).map(|material| {
-            let [a, b, c] = &self.groups;
-            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("native-shader-sampler-layout"),
-                bind_group_layouts: &[Some(a), Some(b), Some(c), Some(&sampler_layout(device, material))],
-                immediate_size: 0,
-            })
-        });
-        let layout = if matches!(look.shape, Shape::Effect(_)) { &self.effect_layout } else { sampled.as_ref().unwrap_or(&self.layout) };
-        Ok(device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let program = device.glsl(id, [&vertex, &fragment], &groups)?;
+        Ok(program.pipeline([Source::ENTRY; 2], |stages| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(id),
-            layout: Some(layout),
-            vertex: wgpu::VertexState {
-                module: &vertex,
-                entry_point: Some("main"),
-                buffers: &vertices.buffers(),
-                compilation_options: Default::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &fragment,
-                entry_point: Some("main"),
-                targets: &[Some(wgpu::ColorTargetState { format: *format, blend: look.blend.state(), write_mask: wgpu::ColorWrites::ALL })],
-                compilation_options: Default::default(),
-            }),
+            layout: stages.layout(),
+            vertex: stages.vertex(&vertices.buffers()),
+            fragment: stages.fragment(&[Some(wgpu::ColorTargetState { format: *format, blend: look.blend.state(), write_mask: wgpu::ColorWrites::ALL })]),
             primitive: wgpu::PrimitiveState { cull_mode: (!look.double_sided).then_some(wgpu::Face::Back), ..Default::default() },
             depth_stencil: look.depth.then(|| depth_state(look.blend.solid())),
             multisample: wgpu::MultisampleState { count: self.samples, ..Default::default() },
             multiview_mask: None,
             cache: None,
-        }))
+        })))
     }
 }
 

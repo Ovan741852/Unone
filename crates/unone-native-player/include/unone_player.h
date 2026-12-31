@@ -41,6 +41,9 @@ UnonePlayer *unone_player_start_installed(void *view, uint32_t width, uint32_t h
 // export.json, native-player.json, "arriving", project.json, presentation.json, assets.json, the scripts and the data
 // assets that are not on demand (so bring the fonts last).
 // False, with *error set (free with unone_player_free_string), when it could not; the game opens all the same.
+// iOS: with the game's "ready-code.bin" in package_dir (docs/player-export.md) most of that work was done on a Mac. It is no
+// part of export.json, can be put there, replaced or left out at any time before the game is opened, and may have been made by
+// another version of the engine: what does not fit is not used.
 bool unone_player_prepare(const char *package_dir, const char *data_dir, const char *bundle_cache, char **error);
 // The files the game asked for since the last call that are not there yet, one path a line: download these first.
 // NULL for none. Free with unone_player_free_string.

@@ -42,13 +42,12 @@ impl App {
             "renderer": if self.settings.headless { "none" } else { NATIVE_RENDERER },
             "native_codegen_compiled": cfg!(feature = "native-codegen"),
             "profile": if cfg!(debug_assertions) { "debug" } else { "release" },
-            "package_sha256": self.game.package().digest,
             "boot_ms": self.telemetry.boot_ms(),
             "error": self.error,
             "measurement": self.measurement_settings(),
         });
         let timings = self.telemetry.report(self.game.snapshot().frame);
-        for part in [self.game_report(), self.world_report(), self.frame_report(), timings] {
+        for part in [self.game.package().report(), self.game_report(), self.world_report(), self.frame_report(), timings] {
             let Value::Object(part) = part else { unreachable!("report parts are objects") };
             value.as_object_mut().expect("report is an object").extend(part);
         }

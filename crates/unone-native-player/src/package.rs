@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use unone_engine::{EngineRuntime, HostProject};
 
-use crate::{R, ensure_native_supported, hash, presentation_raster, safe_package_path};
+use crate::{R, gpu_code::{CODE_FILE, ReadyCode}, ensure_native_supported, hash, presentation_raster, safe_package_path};
 
 mod file;
 pub(crate) use file::{DataFiles, DataReader, OnDemandFiles, PackageFile};
@@ -24,6 +24,8 @@ pub struct Package {
     /// Files left unread at startup (pictures and sounds; in startup-screen
     /// mode everything but the core files), read and verified by every `get`.
     pub(crate) on_demand: Option<OnDemandFiles>,
+    /// What of its shaders was compiled before, for every device that draws it.
+    pub(crate) code: ReadyCode,
 }
 /// A loaded package and its on-demand data assets.
 pub(crate) struct LoadedPackage(pub(crate) Package, pub(crate) OnDemandFiles);
@@ -50,6 +52,7 @@ pub(crate) struct PackageLoader<F> {
     startup: Option<Vec<String>>,
     /// Pictures and sounds, left for first use.
     media: Vec<(String, Value, Value)>,
+    code: ReadyCode,
 }
 impl<F: FnMut(&str) -> R<Vec<u8>>> PackageLoader<F> {
     pub(crate) fn open(read: F) -> R<Self> {
@@ -77,9 +80,11 @@ impl<F: FnMut(&str) -> R<Vec<u8>>> PackageLoader<F> {
             entries.push((path.to_owned(), file["bytes"].clone(), file["sha256"].clone()));
         }
         let total_bytes = entries.iter().map(|entry| entry.1.as_u64().unwrap_or(0)).sum();
+        // Not every package has it, and one without it plays all the same.
+        let code = ReadyCode::read(read(CODE_FILE).ok());
         let mut loader = Self {
             read, digest: hash(&manifest), entries, next: 0, files: BTreeMap::new(),
-            loaded_bytes: 0, total_bytes, deferred: BTreeMap::new(), startup, media: Vec::new(),
+            loaded_bytes: 0, total_bytes, deferred: BTreeMap::new(), startup, media: Vec::new(), code,
         };
         loader.select_deferred()?;
         if loader.startup.is_none() { loader.defer_media()?; }
@@ -204,6 +209,14 @@ impl<F: FnMut(&str) -> R<Vec<u8>>> PackageLoader<F> {
     pub(crate) fn digest(&self) -> &str {
         &self.digest
     }
+    pub(crate) fn code(&self) -> &ReadyCode {
+        &self.code
+    }
+    /// The same package with other code.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn with_code(self, code: ReadyCode) -> Self {
+        Self { code, ..self }
+    }
     /// Loaded and declared bytes, then loaded and declared files.
     pub(crate) fn progress(&self) -> (u64, u64, usize, usize) {
         (self.loaded_bytes, self.total_bytes, self.files.len(), self.entries.len())
@@ -229,6 +242,7 @@ impl<F: FnMut(&str) -> R<Vec<u8>>> PackageLoader<F> {
                 files: self.files,
                 digest: self.digest,
                 on_demand,
+                code: self.code,
             },
             data,
         ))
@@ -250,7 +264,8 @@ pub(crate) fn read_installed(base: &std::path::Path, path: &str, wanted: &Mutex<
     let arriving = base.join(ARRIVING_MARK).exists();
     let file = match base.join(path).canonicalize() {
         Ok(file) => file,
-        Err(_) if arriving => {
+        // What the package does not list is not waited for.
+        Err(_) if arriving && path != CODE_FILE => {
             wanted.lock().unwrap().insert(path.to_owned());
             return Err(format!("{}: {path}", ARRIVING));
         }
@@ -266,6 +281,10 @@ const ENGINE_API_PATH: &str = "content/engine-api.json";
 impl Package {
     pub(crate) fn load(read: impl FnMut(&str) -> R<Vec<u8>> + Send + 'static) -> R<LoadedPackage> {
         PackageLoader::open(read)?.finish()
+    }
+    /// Which package it is and what was ready for it, for a run's report.
+    pub(crate) fn report(&self) -> Value {
+        serde_json::json!({"package_sha256": self.digest, "ready_code": self.code.report()})
     }
     /// The bytes of a file; one that is read on demand is read again every time.
     pub(crate) fn get(&self, path: &str) -> R<Cow<'_, [u8]>> {
@@ -389,7 +408,7 @@ mod tests {
 
     use serde_json::json;
 
-    use super::{ARRIVING_MARK, LoadedPackage, PackageLoader, is_arriving, read_installed};
+    use super::{ARRIVING_MARK, CODE_FILE, LoadedPackage, PackageLoader, is_arriving, read_installed};
     use crate::hash;
 
     #[test]
@@ -487,7 +506,7 @@ mod tests {
         let LoadedPackage(package, _) = PackageLoader::open_with_startup(
             read, Some(vec!["content/assets/menu.png".into()])
         ).unwrap().finish().unwrap();
-        assert_eq!(reads.lock().unwrap().as_slice(), ["export.json", "content/project.json", "content/assets/menu.png"]);
+        assert_eq!(reads.lock().unwrap().as_slice(), ["export.json", CODE_FILE, "content/project.json", "content/assets/menu.png"]);
         assert_eq!(*package.get("content/assets/menu.png").unwrap(), *b"menu");
         assert!(package.get("content/assets/level.png").unwrap_err().starts_with("NATIVE_HASH_MISMATCH"));
     }

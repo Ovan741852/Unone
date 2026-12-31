@@ -71,7 +71,7 @@ mod tests {
 
     pub(super) fn empty_package(presentation: serde_json::Value) -> Package {
         Package {
-            on_demand: None,
+            on_demand: None, code: Default::default(),
             digest: String::new(),
             files: BTreeMap::from([
                 ("content/assets.json".into(), br#"{"assets":[]}"#.to_vec()),
@@ -331,7 +331,7 @@ mod tests {
                 pixels.extend_from_slice(&colors[(y / 3) * 3 + x / 3]);
             }
         }
-        let package=Package{on_demand:None,digest:String::new(),files:BTreeMap::from([
+        let package=Package{on_demand:None, code: Default::default(),digest:String::new(),files:BTreeMap::from([
             ("content/assets.json".into(),br#"{"assets":[{"kind":"texture2d","id":"texture://nine","source":"nine.png"}]}"#.to_vec()),
             ("content/presentation.json".into(),b"{}".to_vec()),("content/nine.png".into(),png_bytes(&pixels,9,9))])};
         let raster = Rasterizer::new(&package).unwrap();
@@ -347,7 +347,7 @@ mod tests {
             );
         }
         svg += "</svg>";
-        let svg_package = Package { on_demand: None, digest:String::new(), files:BTreeMap::from([
+        let svg_package = Package { on_demand: None, code: Default::default(), digest:String::new(), files:BTreeMap::from([
             ("content/assets.json".into(),br#"{"assets":[{"kind":"texture2d","id":"texture://nine","source":"nine.svg"}]}"#.to_vec()),
             ("content/presentation.json".into(),b"{}".to_vec()), ("content/nine.svg".into(),svg.into_bytes())]) };
         let svg_raster = Rasterizer::new(&svg_package).unwrap();
@@ -413,7 +413,7 @@ mod tests {
         let mut jpeg = Vec::new();
         image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 95)
             .encode(&pixels, 32, 16, image::ExtendedColorType::Rgb8).unwrap();
-        let package = Package { on_demand: None, digest: String::new(), files: BTreeMap::from([
+        let package = Package { on_demand: None, code: Default::default(), digest: String::new(), files: BTreeMap::from([
             ("content/assets.json".into(), br#"{"assets":[
                 {"kind":"texture2d","id":"asset://photo","source":"cover.JPG"},
                 {"kind":"texture2d","id":"asset://broken","source":"unused.jpeg"}
@@ -447,7 +447,7 @@ mod tests {
         let pixels: Vec<u8> = (0..32 * 16).flat_map(|i| if i % 32 < 16 { [250, 10, 0, 255] } else { [0, 10, 250, 0] }).collect();
         let mut webp = Vec::new();
         image::codecs::webp::WebPEncoder::new_lossless(&mut webp).encode(&pixels, 32, 16, image::ExtendedColorType::Rgba8).unwrap();
-        let package = Package { on_demand: None, digest: String::new(), files: BTreeMap::from([
+        let package = Package { on_demand: None, code: Default::default(), digest: String::new(), files: BTreeMap::from([
             ("content/assets.json".into(), br#"{"assets":[{"kind":"texture2d","id":"asset://card","source":"card.webp"}]}"#.to_vec()),
             ("content/presentation.json".into(), b"{}".to_vec()),
             ("content/card.webp".into(), webp),
@@ -466,7 +466,7 @@ mod tests {
     fn svg_static_validation_and_scaled_pixels() {
         let svg=br##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><defs><linearGradient id="g"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs><rect width="20" height="10" fill="url(#g)" opacity="0.5"/></svg>"##;
         let package = Package {
-            on_demand: None,
+            on_demand: None, code: Default::default(),
             digest: String::new(),
             files: BTreeMap::from([
                 (
@@ -521,7 +521,7 @@ mod tests {
     #[ignore = "requires a native GPU and installed fonts; run explicitly on a verified host"]
     fn gpu_png_cjk_transparent_button_surface() {
         pollster::block_on(async {
-            let package=Package{on_demand:None,digest:String::new(),files:BTreeMap::from([
+            let package=Package{on_demand:None, code: Default::default(),digest:String::new(),files:BTreeMap::from([
             ("content/assets.json".into(),br#"{"assets":[{"kind":"texture2d","id":"asset://red","source":"red.png"}]}"#.to_vec()),
             ("content/presentation.json".into(),b"{}".to_vec()),("content/red.png".into(),png_bytes(&[255,0,0,128],1,1))])};
             let adapter = wgpu::Instance::default()
@@ -533,7 +533,7 @@ mod tests {
                 .await
                 .unwrap();
             let format = wgpu::TextureFormat::Rgba8UnormSrgb;
-            let mut surface = Surface::new(&device, format, &package).unwrap();
+            let mut surface = Surface::new(&device.clone().into(), format, &package).unwrap();
             let tree=UiTree::from_json(serde_json::json!({"kind":"screen","id":"test","node":"test","children":[
             {"kind":"image","id":"art","asset":"asset://red","fit":"stretch","rect":{"x":0,"y":0,"width":50,"height":50}},
             {"kind":"button","id":"b","text":"","action":"Hold","rect":{"x":0,"y":0,"width":50,"height":50}},
@@ -620,11 +620,11 @@ mod tests {
     #[ignore = "requires a native GPU; run explicitly on a verified host"]
     fn gpu_words_fade_as_if_they_were_rastered_faint_and_keep_their_letters() {
         pollster::block_on(async {
-            let package = Package { on_demand: None, digest: String::new(), files: BTreeMap::from([
+            let package = Package { on_demand: None, code: Default::default(), digest: String::new(), files: BTreeMap::from([
                 ("content/assets.json".into(), br#"{"assets":[]}"#.to_vec()), ("content/presentation.json".into(), b"{}".to_vec())]) };
             let adapter = wgpu::Instance::default().request_adapter(&wgpu::RequestAdapterOptions::default()).await.unwrap();
             let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor::default()).await.unwrap();
-            let mut surface = Surface::new(&device, wgpu::TextureFormat::Rgba8UnormSrgb, &package).unwrap();
+            let mut surface = Surface::new(&device.clone().into(), wgpu::TextureFormat::Rgba8UnormSrgb, &package).unwrap();
             // Something behind the words, however faint, has their colour rastered with its own strength.
             let tree = |strength: f64, behind: f64| UiTree::from_json(serde_json::json!({"kind": "screen", "id": "s", "node": "s", "children": [
                 {"kind": "text", "id": "hit", "text": "1284!", "rect": {"x": 0, "y": 20, "width": 100, "height": 60},
@@ -634,7 +634,7 @@ mod tests {
                 surface.prepare(&device, &queue, Some(&tree(strength, 0.)), &BTreeMap::new(), 512, 256, &package).unwrap();
                 assert!(surface.upload_bytes() < 1000, "only where it is: {}", surface.upload_bytes());
                 let faded = drawn_over_blue(&device, &queue, &surface).await;
-                let mut other = Surface::new(&device, wgpu::TextureFormat::Rgba8UnormSrgb, &package).unwrap();
+                let mut other = Surface::new(&device.clone().into(), wgpu::TextureFormat::Rgba8UnormSrgb, &package).unwrap();
                 other.prepare(&device, &queue, Some(&tree(strength, 1e-6)), &BTreeMap::new(), 512, 256, &package).unwrap();
                 let rastered = drawn_over_blue(&device, &queue, &other).await;
                 let differs = letters::tests::apart(&faded, &rastered);

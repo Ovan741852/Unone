@@ -426,7 +426,7 @@ pub(super) mod tests {
             image::RgbaImage::from_pixel(60, 60, image::Rgba([200, 100, 40, 255])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
             // Its header reads, its pixels do not.
             let broken = png[..png.len() / 2].to_vec();
-            let package = crate::Package { on_demand: None, digest: String::new(), files: BTreeMap::from([
+            let package = crate::Package { on_demand: None, code: Default::default(), digest: String::new(), files: BTreeMap::from([
                 ("content/assets.json".into(), br#"{"assets":[{"kind":"texture2d","id":"texture://good","source":"good.png"},{"kind":"texture2d","id":"texture://broken","source":"broken.png"}]}"#.to_vec()),
                 ("content/presentation.json".into(), b"{}".to_vec()), ("content/good.png".into(), png), ("content/broken.png".into(), broken)]) };
             let page = |x: f64| json!([{"kind":"image_batch","id":"page","rect":{"x":0,"y":0,"width":100,"height":100},"quads":[
@@ -435,7 +435,7 @@ pub(super) mod tests {
                 {"asset":"texture://nowhere","rect":{"x":40,"y":0,"width":20,"height":100}},
                 {"asset":"texture://broken","rect":{"x":60,"y":0,"width":20,"height":100}},
                 {"asset":"texture://good","rect":{"x":x,"y":0,"width":20,"height":100}}]}]);
-            let mut surface = Surface::new(&device, wgpu::TextureFormat::Rgba8UnormSrgb, &package).unwrap();
+            let mut surface = Surface::new(&device.clone().into(), wgpu::TextureFormat::Rgba8UnormSrgb, &package).unwrap();
             let tree = unone_engine::UiTree::from_json(json!({"kind":"screen","id":"s","node":"s","children":page(80.)})).unwrap();
             assert!(surface.prepare(&device, &queue, Some(&tree), &BTreeMap::new(), 100, 40, &package).is_err(), "strict: a tool run stops");
             surface.leave_out_bad_pictures(true);
@@ -458,10 +458,10 @@ pub(super) mod tests {
             let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor::default()).await.unwrap();
             let mut png = Vec::new();
             image::RgbaImage::from_pixel(60, 60, image::Rgba([200, 100, 40, 255])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
-            let package = crate::Package { on_demand: None, digest: String::new(), files: BTreeMap::from([
+            let package = crate::Package { on_demand: None, code: Default::default(), digest: String::new(), files: BTreeMap::from([
                 ("content/assets.json".into(), br#"{"assets":[{"kind":"texture2d","id":"texture://frame","source":"frame.png"}]}"#.to_vec()),
                 ("content/presentation.json".into(), b"{}".to_vec()), ("content/frame.png".into(), png)]) };
-            let mut surface = Surface::new(&device, wgpu::TextureFormat::Rgba8UnormSrgb, &package).unwrap();
+            let mut surface = Surface::new(&device.clone().into(), wgpu::TextureFormat::Rgba8UnormSrgb, &package).unwrap();
             let frame = |x: f64, opacity: f64| json!([{"kind":"image","id":"frame","asset":"texture://frame","rect":{"x":x,"y":7.3,"width":71.7,"height":80.9},
                 "style":{"opacity":opacity},"slice":{"left":13,"top":13,"right":13,"bottom":13,"pixels_per_unit":1.37}}]);
             for x in [10.13, 10.47, 11.91] {
@@ -503,10 +503,10 @@ pub(super) mod tests {
         let adapter = wgpu::Instance::default().request_adapter(&wgpu::RequestAdapterOptions::default()).await.unwrap();
         let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor::default()).await.unwrap();
         let beam = br##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="80"><defs><linearGradient id="l"><stop stop-color="#d79b38" stop-opacity="0"/><stop offset=".5" stop-color="#fff0c2"/><stop offset="1" stop-color="#3060ff" stop-opacity=".5"/></linearGradient></defs><path d="M0 0H40V80H0Z" fill="url(#l)"/><path d="M4 4H12V12H4Z" fill="#20c040"/></svg>"##;
-        let package = crate::Package { on_demand: None, digest: String::new(), files: BTreeMap::from([
+        let package = crate::Package { on_demand: None, code: Default::default(), digest: String::new(), files: BTreeMap::from([
             ("content/assets.json".into(), br#"{"assets":[{"kind":"texture2d","id":"texture://beam","source":"beam.svg"}]}"#.to_vec()),
             ("content/presentation.json".into(), b"{}".to_vec()), ("content/beam.svg".into(), beam.to_vec())]) };
-        let surface = Surface::new(&device, wgpu::TextureFormat::Rgba8UnormSrgb, &package).unwrap();
+        let surface = Surface::new(&device.clone().into(), wgpu::TextureFormat::Rgba8UnormSrgb, &package).unwrap();
         (device, queue, package, surface)
     }
 
@@ -525,7 +525,7 @@ pub(super) mod tests {
                 {"asset":"texture://beam","rect":{"x":50,"y":20,"width":40,"height":60},"tint":[1,0.5,0.25],"source":{"x":2,"y":2,"width":30,"height":60}}]});
             for node in [image(json!({"fit":"stretch"})), image(json!({"fit":"contain"})), image(json!({"fit":"cover"})),
                 image(json!({"slice":{"left":14,"top":14,"right":6,"bottom":6,"pixels_per_unit":2}})), batch] {
-                let mut surface = Surface::new(&device, wgpu::TextureFormat::Rgba8UnormSrgb, &package).unwrap();
+                let mut surface = Surface::new(&device.clone().into(), wgpu::TextureFormat::Rgba8UnormSrgb, &package).unwrap();
                 let pixels = render(&mut surface, &device, &queue, &package, json!([node]), [300, 200]);
                 let tree = unone_engine::UiTree::from_json(json!({"kind":"screen","id":"s","node":"s","children":[node]})).unwrap();
                 let expected = super::super::raster::Rasterizer::new(&package).unwrap().rasterize_tree(&tree, 300, 200).unwrap();
@@ -550,10 +550,10 @@ pub(super) mod tests {
             let picture = image::RgbaImage::from_fn(64, 64, |x, y| image::Rgba([if x < 32 { 230 } else { 30 }, if y < 32 { 220 } else { 40 }, 90, 255]));
             let mut png = Vec::new();
             picture.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
-            let package = crate::Package { on_demand: None, digest: String::new(), files: BTreeMap::from([
+            let package = crate::Package { on_demand: None, code: Default::default(), digest: String::new(), files: BTreeMap::from([
                 ("content/assets.json".into(), br#"{"assets":[{"kind":"texture2d","id":"texture://p","source":"p.png"}]}"#.to_vec()),
                 ("content/presentation.json".into(), b"{}".to_vec()), ("content/p.png".into(), png)]) };
-            let mut surface = Surface::new(&device, wgpu::TextureFormat::Rgba8UnormSrgb, &package).unwrap();
+            let mut surface = Surface::new(&device.clone().into(), wgpu::TextureFormat::Rgba8UnormSrgb, &package).unwrap();
             // turned, slanted, mirrored, and leaving the batch
             for [a, b, c, d, tx, ty] in [[20., 30., -15., 40., 40., 20.], [30., 0., 12., 50., 30., 25.], [-40., 9., 0., 45., 70., 25.], [60., 50., -25., 60., 65., 30.]] {
                 let node = json!([{"kind":"image_batch","id":"q","rect":{"x":0,"y":0,"width":80,"height":100},"quads":[

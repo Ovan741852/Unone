@@ -9,7 +9,7 @@ use unone_engine::{Geometry3DBlend, ShaderMaterialDefinition, ShaderUniform, Wor
 use unone_shader::{Draw, FxDefines};
 
 use super::{Gpu, R, Stats, declared::Plan, program_builder::Builder, program_store::in_parallel};
-use crate::lod::View;
+use crate::{gpu_code::{GpuDevice, Group}, lod::View};
 
 /// The largest group 1 block: `Draw` and 32 vec4 uniforms, rounded up to an offset's alignment.
 const DRAW_WINDOW: u64 = 768;
@@ -78,7 +78,7 @@ pub(super) struct Programs {
     builder: Builder,
     /// The 2D camera and the 3D one, with the clock.
     frames: [(wgpu::Buffer, wgpu::BindGroup); 2],
-    draw_layout: wgpu::BindGroupLayout,
+    draw_layout: Group,
     draws: Option<(wgpu::Buffer, wgpu::BindGroup)>,
     /// This frame's group 1 blocks, and what the buffer holds.
     blocks: Vec<u8>,
@@ -130,12 +130,12 @@ impl Waited {
 const BESIDE: usize = 2;
 
 impl Programs {
-    pub(super) fn new(gpu: &Gpu, texture_layout: &wgpu::BindGroupLayout, tables: &wgpu::BindGroupLayout, samples: u32) -> Self {
+    pub(super) fn new(gpu: &Gpu, texture_layout: &Group, tables: &Group, samples: u32) -> Self {
         let device = gpu.device();
         Self::of(device, Builder::new(device, gpu.programs().clone(), gpu.scene_format(), texture_layout, tables, samples))
     }
 
-    fn of(device: &wgpu::Device, builder: Builder) -> Self {
+    fn of(device: &GpuDevice, builder: Builder) -> Self {
         let [frame_layout, draw_layout, _] = &builder.groups;
         let frames = std::array::from_fn(|_| {
             let frame = device.create_buffer(&wgpu::BufferDescriptor {
@@ -468,7 +468,7 @@ mod tests {
 
     fn device() -> crate::render::gpu::Device {
         use crate::render::gpu::Device;
-        pollster::block_on(Device::open(wgpu::Instance::default(), None, unone_engine::WindowsGpuMemory::default())).unwrap()
+        pollster::block_on(Device::open(wgpu::Instance::default(), None, unone_engine::WindowsGpuMemory::default(), &Default::default())).unwrap()
     }
     fn programs(gpu: &crate::render::gpu::Device) -> Programs {
         use crate::render::{program_builder::effect_tables_layout, textures::Textures};

@@ -9,7 +9,7 @@ mod painter;
 mod screen;
 
 use crate::render::{Gpu, Renderer, ahead};
-use crate::{App, Package, PackageLoader, R, Settings, save};
+use crate::{App, Package, PackageLoader, R, Settings, gpu_code::ReadyCode, save};
 use painter::{Painter, Shown};
 use screen::{Fonts, Look, Screen, read_presentation};
 use std::{path::PathBuf, time::{Duration, Instant}};
@@ -63,6 +63,7 @@ pub(crate) struct Launcher {
     size: [u32; 2],
     disable_lod: bool,
     gpu_memory: WindowsGpuMemory,
+    code: ReadyCode,
     look: Look,
     fonts: Fonts,
     screen: Screen,
@@ -109,13 +110,14 @@ impl Launcher {
             let look = Look::from_presentation(&presentation, |path| loader.file(path)?.ok_or_else(|| format!("NATIVE_FILE_MISSING: {path}")))?;
             Ok((loader, look, gpu_memory))
         })();
+        let code = opened.as_ref().map(|(loader, ..)| loader.code().clone()).unwrap_or_default();
         let size = settings.window_size();
         let disable_lod = settings.disable_lod;
         let (loader, look, gpu_memory, stage, error) = match opened {
             Ok((loader, look, gpu_memory)) => (Some(loader), look, gpu_memory, Stage::Content, None),
             Err(error) => { screen.fail(&error); (None, Look::unone(), WindowsGpuMemory::default(), Stage::Failed, Some(error)) }
         };
-        Self { loader, launch: Some((settings, report, boot, store)), size, disable_lod, gpu_memory, look, fonts, screen, stage, window: None, gpu: None,
+        Self { loader, launch: Some((settings, report, boot, store)), size, disable_lod, gpu_memory, code, look, fonts, screen, stage, window: None, gpu: None,
             painter: Painter::default(), package: None, app: None, renderer: None, error }
     }
     /// The startup error, or the game's, once the event loop has ended.
@@ -148,7 +150,7 @@ impl Launcher {
         if self.gpu.is_none() && self.renderer.is_none() {
             // A renderer that failed to build took the context with it; open another for the error.
             // Without one the window stays blank, so say why.
-            match pollster::block_on(Gpu::new(window.clone(), self.gpu_memory)) {
+            match pollster::block_on(Gpu::new(window.clone(), self.gpu_memory, &self.code)) {
                 Ok(gpu) => { self.gpu = Some(gpu); self.painter.reset(); }
                 Err(error) => { eprintln!("NATIVE_STARTUP_SCREEN_FAILED: no GPU context for the error screen: {error}"); return }
             }
@@ -240,7 +242,7 @@ impl Launcher {
         if self.gpu.is_none() && self.renderer.is_none() && let Some(window) = &self.window {
             // What the app has made ready for this package.
             let ready = self.loader.as_ref().and_then(|loader| ahead::take(loader.digest()));
-            match pollster::block_on(Gpu::on(window.clone(), self.gpu_memory, ready)) {
+            match pollster::block_on(Gpu::on(window.clone(), self.gpu_memory, &self.code, ready)) {
                 Ok(gpu) => { self.gpu = Some(gpu); self.painter.reset(); }
                 Err(error) => { self.error = Some(error); event_loop.exit(); return; }
             }

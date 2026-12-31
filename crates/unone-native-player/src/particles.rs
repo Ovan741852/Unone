@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use crate::gpu_code::{GpuDevice, Group, Program};
 use unone_engine::{Camera3DData, ParticleLayer, ParticleSnapshot, ParticleSpriteShape};
 
 /// 96-byte instance: position+size, colour, rotation/shape/aspect/textured, flipbook cell,
@@ -108,18 +109,15 @@ impl Particles {
         self.batches.iter().filter(|b| b.count > 0).count() as u64
     }
     pub fn new(
-        device: &wgpu::Device,
+        device: &GpuDevice,
         format: wgpu::TextureFormat,
-        camera: &wgpu::BindGroupLayout,
-        texture_layout: &wgpu::BindGroupLayout,
+        camera: &Group,
+        texture_layout: &Group,
         white: Arc<wgpu::BindGroup>,
         pass: PassTarget,
     ) -> Self {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("native-particles"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("particles.wgsl").into()),
-        });
-        let pipelines = std::array::from_fn(|i| particle_pipeline(device, &shader, [camera, texture_layout], format, i == 1, pass));
+        let program = device.wgsl("native-particles", include_str!("particles.wgsl"), &[camera, texture_layout]);
+        let pipelines = std::array::from_fn(|i| particle_pipeline(device, &program, format, i == 1, pass));
         Self {
             pipelines,
             buffers: std::array::from_fn(|_| instance_buffer(device, (STRIDE * 4) as u64)),
@@ -200,47 +198,32 @@ pub struct PassTarget {
 
 /// The particle pipeline: alpha-blended, or additive (`additive`), testing
 /// depth, where the pass has it, without writing it.
-fn particle_pipeline(device: &wgpu::Device, shader: &wgpu::ShaderModule, layouts: [&wgpu::BindGroupLayout; 2], format: wgpu::TextureFormat, additive: bool, pass: PassTarget) -> wgpu::RenderPipeline {
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+fn particle_pipeline(device: &GpuDevice, program: &Program<'_>, format: wgpu::TextureFormat, additive: bool, pass: PassTarget) -> wgpu::RenderPipeline {
+    let functions = [if pass.flat { "vs_flat" } else { "vs" }, "fs"];
+    program.pipeline(functions, |stages| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("native-particle-batch"),
-        layout: Some(
-            &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: None,
-                bind_group_layouts: &[Some(layouts[0]), Some(layouts[1])],
-                immediate_size: 0,
+        layout: stages.layout(),
+        vertex: stages.vertex(&[Some(wgpu::VertexBufferLayout {
+            array_stride: (STRIDE * 4) as u64,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &wgpu::vertex_attr_array![0=>Float32x4,1=>Float32x4,2=>Float32x4,3=>Float32x4,4=>Float32x4,5=>Float32x4],
+        })]),
+        fragment: stages.fragment(&[Some(wgpu::ColorTargetState {
+            format,
+            blend: Some(if !additive {
+                wgpu::BlendState::ALPHA_BLENDING
+            } else {
+                wgpu::BlendState {
+                    color: wgpu::BlendComponent {
+                        src_factor: wgpu::BlendFactor::SrcAlpha,
+                        dst_factor: wgpu::BlendFactor::One,
+                        operation: wgpu::BlendOperation::Add,
+                    },
+                    alpha: wgpu::BlendComponent::OVER,
+                }
             }),
-        ),
-        vertex: wgpu::VertexState {
-            module: shader,
-            entry_point: Some(if pass.flat { "vs_flat" } else { "vs" }),
-            buffers: &[Some(wgpu::VertexBufferLayout {
-                array_stride: (STRIDE * 4) as u64,
-                step_mode: wgpu::VertexStepMode::Instance,
-                attributes: &wgpu::vertex_attr_array![0=>Float32x4,1=>Float32x4,2=>Float32x4,3=>Float32x4,4=>Float32x4,5=>Float32x4],
-            })],
-            compilation_options: Default::default(),
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: shader,
-            entry_point: Some("fs"),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: Some(if !additive {
-                    wgpu::BlendState::ALPHA_BLENDING
-                } else {
-                    wgpu::BlendState {
-                        color: wgpu::BlendComponent {
-                            src_factor: wgpu::BlendFactor::SrcAlpha,
-                            dst_factor: wgpu::BlendFactor::One,
-                            operation: wgpu::BlendOperation::Add,
-                        },
-                        alpha: wgpu::BlendComponent::OVER,
-                    }
-                }),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-            compilation_options: Default::default(),
-        }),
+            write_mask: wgpu::ColorWrites::ALL,
+        })]),
         primitive: Default::default(),
         depth_stencil: pass.depth.then(|| wgpu::DepthStencilState {
             format: wgpu::TextureFormat::Depth32Float,
@@ -252,7 +235,7 @@ fn particle_pipeline(device: &wgpu::Device, shader: &wgpu::ShaderModule, layouts
         multisample: wgpu::MultisampleState { count: pass.samples, ..Default::default() },
         multiview_mask: None,
         cache: None,
-    })
+    }))
 }
 
 fn instance_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
