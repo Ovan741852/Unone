@@ -33,23 +33,24 @@ impl Arg for Uniform {
     }
 }
 
-/// What a sampler reads: nil unbinds; otherwise {asset = "texture://..."} or
-/// {data = "<api.texture id>"}.
+/// What a sampler reads: nil unbinds; otherwise {asset = "texture://..."},
+/// {data = "<api.texture id>"} or {scene = "color" | "depth"}.
 struct Source(Option<ShaderTextureSource>);
 
 impl Arg for Source {
     type Raw = Value;
     fn decode(source: Value) -> mlua::Result<Self> {
-        let source =
-            match source {
-                Value::Nil => None,
-                value => {
-                    let json = crate::lua::value::lua_value_to_json(value).map_err(mlua::Error::RuntimeError)?;
-                    Some(serde_json::from_value(json).map_err(|_| {
-                        mlua::Error::RuntimeError("SHADER_TEXTURE_INVALID: expected nil, {asset = id} or {data = id}".into())
-                    })?)
-                }
-            };
+        let source = match source {
+            Value::Nil => None,
+            value => {
+                let json = crate::lua::value::lua_value_to_json(value).map_err(mlua::Error::RuntimeError)?;
+                Some(serde_json::from_value(json).map_err(|_| {
+                    mlua::Error::RuntimeError(
+                        "SHADER_TEXTURE_INVALID: expected nil, {asset = id}, {data = id} or {scene = \"color\" | \"depth\"}".into(),
+                    )
+                })?)
+            }
+        };
         Ok(Source(source))
     }
 }

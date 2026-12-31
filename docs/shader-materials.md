@@ -153,6 +153,8 @@ none) times the vertex RGBA. A mesh material may also declare:
   are bound with `api.shader.setTexture(material, sampler, {data = id})`, and
   `nil` unbinds. An unbound sampler reads zero. Like uniforms, bindings belong
   to the shared material.
+  A `float` sampler may also read what the mesh is drawn into: see
+  [Reading the scene](#reading-the-scene).
 
 The renderer supplies `unone_time`, `unone_frame` and `unone_viewport` (x, y,
 width, height of the world's drawing area in drawing-buffer pixels, lower-left
@@ -169,6 +171,30 @@ A material with a vertex stage or samplers shades only meshes; assigning it to
 a sprite fails with `SHADER_TARGET_UNSUPPORTED`. The mesh's `blend` (`additive` for
 glow), `alpha_cutoff`, `filter`, `address` and `double_sided` still apply; camera
 curvature does not bend shader meshes (a vertex stage can apply its own).
+
+### Reading the scene
+
+Water that shows its ground, foam where a hull stands in it, a reflection, heat
+above a fire: such a material needs the picture behind its mesh. A `float`
+sampler gets it from the source `{"scene": "color"}` or `{"scene": "depth"}`, in
+the scene file or with `api.shader.setTexture(material, sampler, {scene = "color"})`.
+
+```glsl
+vec2 at = (gl_FragCoord.xy - unone_viewport.xy) / unone_viewport.zw;
+vec3 behind = texture(scene, at).rgb;     // linear light
+float far = texture(sceneDepth, at).r;    // 0 at the near plane, 1 at the far one and where nothing is
+```
+
+- Meshes with such a material are drawn after every other solid mesh, so all of
+  those are in the picture. Meshes that read the scene do not see each other, and
+  nothing half-transparent is in it.
+- The picture is copied once a frame, and only in frames that show such a mesh.
+  That costs a copy of the whole picture: use it for one large surface, and keep
+  a material without it for weak devices.
+- It needs the 3D camera without a `rect`. An `int` sampler cannot read it.
+- A browser without `EXT_color_buffer_float`
+  keeps the colors in eight bits. A player older than this ability refuses the
+  binding, so `pcall` around `setTexture` tells whether it is there.
 
 ```json
 "shader_materials": {

@@ -348,8 +348,8 @@ pub(super) fn depth(device: &wgpu::Device, [width, height]: [u32; 2]) -> wgpu::T
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: DEPTH_FORMAT,
-            // TEXTURE_BINDING: AO and fog read the scene depth after the world pass.
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            // TEXTURE_BINDING: AO and fog read the scene depth after the world pass. COPY_SRC: super::scene_copy.
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         })
         .create_view(&Default::default())
@@ -407,10 +407,19 @@ impl FrameTargets {
         self.msaa.as_ref().map_or(&self.depth, |msaa| &msaa.depth)
     }
 
+    pub(super) fn multisampled(&self) -> bool {
+        self.msaa.is_some()
+    }
+
     /// After the world pass: copy the multisampled depth into `depth`.
     pub(super) fn resolve_depth(&self, encoder: &mut wgpu::CommandEncoder) {
+        self.resolve_depth_into(encoder, &self.depth);
+    }
+
+    /// The multisampled depth into `depth`; nothing without antialias.
+    pub(super) fn resolve_depth_into(&self, encoder: &mut wgpu::CommandEncoder, depth: &wgpu::TextureView) {
         if let Some(msaa) = &self.msaa {
-            msaa.resolve_depth(encoder, &self.depth);
+            msaa.resolve_depth(encoder, depth);
         }
     }
 }

@@ -29,8 +29,8 @@ pub use sprite_resources::{
 /// Backend-independent packed geometry batches and reference query semantics.
 pub mod spatial;
 pub use shader::{
-    ShaderAttribute, ShaderInterpolation, ShaderMaterialDefinition, ShaderSampler, ShaderSamplerType, ShaderTextureSource, ShaderUniform,
-    ShaderVarying,
+    ScenePicture, ShaderAttribute, ShaderInterpolation, ShaderMaterialDefinition, ShaderSampler, ShaderSamplerType, ShaderTextureSource,
+    ShaderUniform, ShaderVarying,
 };
 mod lua;
 mod mesh;

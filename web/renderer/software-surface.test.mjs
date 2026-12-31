@@ -22,7 +22,8 @@ const placeOf=(items,{position:{z},additive})=>items.map(([name,place])=>[name.s
 test('the software surface draws what is blended in the order of the shared list',async()=>{
  for(const {name,world,items} of scenes){
   // Every mesh is a square of a colour of its own, every layer a picture of its own; particles are told by their light.
-  const names=items.map(([item])=>item),solid=items.filter(([,place])=>place===undefined).map(([item])=>item),drawable=names.filter(item=>/^(mesh|sprites|particles)/.test(item)&&!solid.includes(item)),geometry3d={},colours={};
+  // What is blended with a shader is left out here: only the game can say how it looks.
+  const names=items.map(([item])=>item),solid=items.filter(([,place])=>place===undefined).map(([item])=>item),shaded=item=>world.geometry3d?.[item.slice(5)]?.material?.shader!==undefined,drawable=names.filter(item=>/^(mesh|sprites|particles)/.test(item)&&!solid.includes(item)&&!shaded(item)),geometry3d={},colours={};
   Object.entries(world.geometry3d??{}).forEach(([id,entry],i)=>{colours[`rgb(${i*9+99},0,0)`]='mesh:'+id;geometry3d[id]={...square(1,{colour:[((i*9+99)/255*.947867+.0521327)**2.4,0,0,1]}),...entry};});
   const entities=Object.fromEntries(Object.entries(world.entities??{}).map(([id,entity])=>[id,entity.sprite?{transform:{x:0,y:0},scale:{x:1,y:1},...entity,sprite:{...entity.sprite,asset:'layer'+entity.sprite.layer}}:entity]));
   const pictures=Object.fromEntries(Object.values(entities).filter(e=>e.sprite).map(({sprite})=>[sprite.asset,{...white,name:'sprites:'+sprite.layer}]));

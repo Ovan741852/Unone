@@ -10,16 +10,24 @@ export function createSmallerCanvas(THREE,renderer,{material,pass}){
   target.isXRRenderTarget=true;target.texture.colorSpace=renderer.outputColorSpace??THREE.SRGBColorSpace;
   const copy=material(COPY,{image:{value:target.texture}});
   let used=false;
+  // What meshes read of the picture (scene-textures.js) needs its depth in a texture; otherwise it stays with the target.
+  function keepDepth(wanted){
+    if(Boolean(target.depthTexture)===wanted)return;
+    target.dispose();target.depthTexture?.dispose();
+    target.depthTexture=wanted?new THREE.DepthTexture(target.width,target.height,THREE.UnsignedIntType):null;
+    if(wanted)target.depthTexture.minFilter=target.depthTexture.magFilter=THREE.NearestFilter;
+  }
   return {
     target,
     get size(){return used?[target.width,target.height]:null;},
-    draw(world,width,height,share){
+    draw(world,width,height,share,depth=false){
+      keepDepth(depth);
       const w=Math.max(1,Math.round(width*share)),h=Math.max(1,Math.round(height*share));
       if(target.width!==w||target.height!==h)target.setSize(w,h);
       used=true;renderer.setRenderTarget(target);world();pass(copy,null);
     },
-    release(){if(used){target.dispose();target.setSize(1,1);used=false;}},
+    release(){if(used){keepDepth(false);target.dispose();target.setSize(1,1);used=false;}},
     contextLost(retire){retire(target);retire(copy);},
-    dispose(){target.dispose();copy.dispose();},
+    dispose(){keepDepth(false);target.dispose();copy.dispose();},
   };
 }

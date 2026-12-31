@@ -73,7 +73,7 @@ pub(super) fn set_texture() -> Vec<ApiDescriptor> {
         "shader.setTexture",
         "shader",
         "Bind what a declared mesh material sampler reads.",
-        "Point a sampler at a runtime data texture ({data=id}) or a texture2d asset ({asset=id}); nil unbinds it.",
+        "Point a sampler at a runtime data texture ({data=id}), a texture2d asset ({asset=id}) or the picture drawn so far ({scene='color'} or {scene='depth'}: water, glass, heat, soft edges); nil unbinds it.",
         "Samplers are declared in scene.shader_materials with type float or int; only geometry3d meshes use them.",
         vec![
             parameter("materialId", "string", "Declared shader material ID."),
@@ -81,7 +81,7 @@ pub(super) fn set_texture() -> Vec<ApiDescriptor> {
             parameter(
                 "source",
                 "ShaderTextureSource?",
-                "{asset=id} for a float sampler, {data=id} for a data texture of the sampler's type (int: r32i/rgba32i), or nil",
+                "{asset=id} for a float sampler, {data=id} for a data texture of the sampler's type (int: r32i/rgba32i), {scene='color'|'depth'} for a float sampler of a mesh the 3D camera sees, or nil",
             ),
         ],
         "nil",

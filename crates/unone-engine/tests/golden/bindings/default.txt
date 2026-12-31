@@ -21475,10 +21475,10 @@ update shader.setTexture(empty, empty) -> err error "runtime error: api.shader.s
 update shader.setTexture(proxy, proxy) -> err error "runtime error: api.shader.setTexture: argument 1: expected a string, got table" tb#9278abd5
 update shader.setTexture(fn, fn) -> err error "runtime error: api.shader.setTexture: argument 1: expected a string, got function" tb#9278abd5
 update shader.setTexture(nil, nil, nil) -> err error "runtime error: api.shader.setTexture: argument 1: expected a string, got nil" tb#9278abd5
-update shader.setTexture(int, int, int) -> err error "runtime error: SHADER_TEXTURE_INVALID: expected nil, {asset = id} or {data = id}" tb#9278abd5
-update shader.setTexture(float, float, float) -> err error "runtime error: SHADER_TEXTURE_INVALID: expected nil, {asset = id} or {data = id}" tb#9278abd5
-update shader.setTexture(numstr, numstr, numstr) -> err error "runtime error: SHADER_TEXTURE_INVALID: expected nil, {asset = id} or {data = id}" tb#9278abd5
-update shader.setTexture(id, id, id) -> err error "runtime error: SHADER_TEXTURE_INVALID: expected nil, {asset = id} or {data = id}" tb#9278abd5
+update shader.setTexture(int, int, int) -> err error "runtime error: SHADER_TEXTURE_INVALID: expected nil, {asset = id}, {data = id} or {scene = \"color\" | \"depth\"}" tb#9278abd5
+update shader.setTexture(float, float, float) -> err error "runtime error: SHADER_TEXTURE_INVALID: expected nil, {asset = id}, {data = id} or {scene = \"color\" | \"depth\"}" tb#9278abd5
+update shader.setTexture(numstr, numstr, numstr) -> err error "runtime error: SHADER_TEXTURE_INVALID: expected nil, {asset = id}, {data = id} or {scene = \"color\" | \"depth\"}" tb#9278abd5
+update shader.setTexture(id, id, id) -> err error "runtime error: SHADER_TEXTURE_INVALID: expected nil, {asset = id}, {data = id} or {scene = \"color\" | \"depth\"}" tb#9278abd5
 update shader.setTexture(true, true, true) -> err error "runtime error: api.shader.setTexture: argument 1: expected a string, got boolean" tb#9278abd5
 update shader.setTexture(empty, empty, empty) -> err error "runtime error: api.shader.setTexture: argument 1: expected a string, got table" tb#9278abd5
 update shader.setTexture(proxy, proxy, proxy) -> err error "runtime error: api.shader.setTexture: argument 1: expected a string, got table" tb#9278abd5
@@ -21494,9 +21494,9 @@ update shader.setTexture(id, fn) -> err error "runtime error: api.shader.setText
 update shader.setTexture(id, buf) -> err error "runtime error: api.shader.setTexture: argument 2: expected a string, got buffer" tb#9278abd5
 update shader.setTexture(id3) -> err error "runtime error: api.shader.setTexture: argument 2: expected a string, got nil" tb#9278abd5
 update shader.setTexture(id3, proxy) -> err error "runtime error: api.shader.setTexture: argument 2: expected a string, got table" tb#9278abd5
-update shader.setTexture(id, numstr, proxy) -> err error "runtime error: SHADER_TEXTURE_INVALID: expected nil, {asset = id} or {data = id}" tb#9278abd5
-update shader.setTexture(id, id, proxy) -> err error "runtime error: SHADER_TEXTURE_INVALID: expected nil, {asset = id} or {data = id}" tb#9278abd5
-update shader.setTexture(id, int, int) -> err error "runtime error: SHADER_TEXTURE_INVALID: expected nil, {asset = id} or {data = id}" tb#9278abd5
+update shader.setTexture(id, numstr, proxy) -> err error "runtime error: SHADER_TEXTURE_INVALID: expected nil, {asset = id}, {data = id} or {scene = \"color\" | \"depth\"}" tb#9278abd5
+update shader.setTexture(id, id, proxy) -> err error "runtime error: SHADER_TEXTURE_INVALID: expected nil, {asset = id}, {data = id} or {scene = \"color\" | \"depth\"}" tb#9278abd5
+update shader.setTexture(id, int, int) -> err error "runtime error: SHADER_TEXTURE_INVALID: expected nil, {asset = id}, {data = id} or {scene = \"color\" | \"depth\"}" tb#9278abd5
 update shader.setTexture(id, proxy, fn) -> err error "runtime error: api.shader.setTexture: argument 2: expected a string, got table" tb#9278abd5
 update shader.setTexture(proxy, fn) -> err error "runtime error: api.shader.setTexture: argument 1: expected a string, got table" tb#9278abd5
 update shader.setTexture(empty, fn) -> err error "runtime error: api.shader.setTexture: argument 1: expected a string, got table" tb#9278abd5
@@ -21565,7 +21565,7 @@ off shader.setTexture(id) -> err error "runtime error: api.shader.setTexture: ar
 off shader.setTexture(proxy) -> err error "runtime error: api.shader.setTexture: argument 1: expected a string, got table" tb#9278abd5
 off shader.setTexture(id, proxy) -> err error "runtime error: api.shader.setTexture: argument 2: expected a string, got table" tb#9278abd5
 off shader.setTexture(boom) -> err error "runtime error: api.shader.setTexture: argument 1: expected a string, got table" tb#9278abd5
-off shader.setTexture(int, int, int) -> err error "runtime error: SHADER_TEXTURE_INVALID: expected nil, {asset = id} or {data = id}" tb#9278abd5
+off shader.setTexture(int, int, int) -> err error "runtime error: SHADER_TEXTURE_INVALID: expected nil, {asset = id}, {data = id} or {scene = \"color\" | \"depth\"}" tb#9278abd5
 off shader:setTexture() -> err error "runtime error: api.shader.setTexture: argument 1: expected a string, got table" tb#9278abd5
 update shader.setUniform() -> err error "runtime error: api.shader.setUniform: argument 1: expected a string, got nil" tb#9278abd5
 update shader.setUniform(nil) -> err error "runtime error: api.shader.setUniform: argument 1: expected a string, got nil" tb#9278abd5

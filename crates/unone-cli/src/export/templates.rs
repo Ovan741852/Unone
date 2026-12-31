@@ -213,6 +213,7 @@ pub(crate) const WEB_FILES: &[&str] = &[
     "renderer/bloom-timer.js",
     "renderer/world-pace.js",
     "renderer/smaller-canvas.js",
+    "renderer/scene-textures.js",
     "renderer/lighting.js",
     "renderer/hdr.js",
     "renderer/effekseer.js",

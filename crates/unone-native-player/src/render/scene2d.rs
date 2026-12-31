@@ -63,6 +63,8 @@ pub(super) struct Scene2d {
     items: Vec<Item>,
     /// What the 3D camera sees, drawn in the world pass.
     world_items: Vec<Item>,
+    /// The first of `world_items` that reads the picture drawn before it.
+    reader: Option<usize>,
     /// This frame has the 2D camera, and so a depth buffer.
     is_2d: bool,
 }
@@ -84,6 +86,7 @@ impl Scene2d {
             painter: Painter::default(),
             items: Vec::new(),
             world_items: Vec::new(),
+            reader: None,
             is_2d: false,
         }
     }
@@ -91,6 +94,11 @@ impl Scene2d {
     /// Whether anything is drawn over the 3D world.
     pub(super) fn has_sprites(&self) -> bool {
         !self.items.is_empty()
+    }
+
+    /// Whether a mesh of the 3D camera reads the picture drawn before it.
+    pub(super) fn reads_picture(&self) -> bool {
+        self.reader.is_some()
     }
 
     pub(super) fn mesh_report(&self, s: &WorldSnapshot) -> serde_json::Value {
@@ -118,6 +126,7 @@ impl Scene2d {
         self.world_items.clear();
         self.programs.begin(gpu, s, view.as_ref());
         textures.sync_data(gpu, s, stats);
+        textures.keep_scene_copy(gpu, view.is_some() && reads_scene(s));
         self.sprites.prepare(gpu, s, textures, residency, stats)?;
         let Self { sprites, meshes, effects, programs, batches, painter, items, world_items, is_2d, .. } = self;
         let drawn = batches.drawn(&s.geometry3d, &s.shader_materials);
@@ -157,18 +166,22 @@ impl Scene2d {
             }
         }
         join_sprites(items);
+        self.reader = world_items.iter().position(|item| matches!(item, Item::Mesh(draw) if draw.reads_scene));
         self.programs.upload(gpu, stats);
         Ok(())
     }
 
-    /// What the 3D camera sees, into the world pass; `particles` draws its particles.
+    /// What the 3D camera sees, into the world pass; `particles` draws its particles. `after`: what is drawn from the first
+    /// mesh on that reads the picture, or what comes before it.
     pub(super) fn draw_world(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
+        after: bool,
         stats: &mut Stats,
         particles: impl Fn(&mut wgpu::RenderPass<'_>, &mut Stats),
     ) {
-        for item in &self.world_items {
+        let (before, reading) = self.world_items.split_at(self.reader.unwrap_or(self.world_items.len()));
+        for item in if after { reading } else { before } {
             match item {
                 Item::Mesh(draw) => self.meshes.draw(pass, draw, &self.programs, true, stats),
                 Item::Effect(draw) => self.effects.draw(pass, draw, &self.programs, true, stats),
@@ -230,6 +243,12 @@ fn sprite_draw(run: &Run, s: &WorldSnapshot, is_2d: bool, programs: &mut Program
         }
     };
     Ok(SpriteDraw::new(run.asset.clone(), run.start..run.start + run.count, material))
+}
+
+/// Whether a visible mesh has a material that reads the picture.
+fn reads_scene(s: &WorldSnapshot) -> bool {
+    let material = |mesh: &unone_engine::Geometry3D| s.shader_materials.get(mesh.material.shader.as_deref()?);
+    s.geometry3d.values().any(|mesh| mesh.visible && material(mesh).is_some_and(|material| material.reads_scene()))
 }
 
 /// How sprites with a shader material are drawn.

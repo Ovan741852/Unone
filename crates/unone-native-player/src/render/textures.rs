@@ -8,7 +8,7 @@ use unone_engine::{
 };
 
 use crate::{Package, asset_groups::{AssetGroups, Fetched}, sprite_resources::{Budget, Resources, TextureCatalog, next_epoch}};
-use super::{Gpu, R, Stats, assets::indexed_texture, decode_ahead::DecodeAhead, material_samplers::MaterialSamplers, texture_decode::{Pixels, read_texture}};
+use super::{Gpu, R, Stats, assets::indexed_texture, decode_ahead::DecodeAhead, material_samplers::MaterialSamplers, scene_copy::SceneCopy, texture_decode::{Pixels, read_texture}};
 
 /// How a mesh or an effect part reads its picture; sprites read it nearest and clamped.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -306,6 +306,15 @@ impl Textures {
     /// Bring the data textures materials read to this frame's.
     pub(super) fn sync_data(&mut self, gpu: &Gpu, s: &WorldSnapshot, stats: &mut Stats) {
         self.materials.sync(gpu, s, stats);
+    }
+
+    /// Keep a copy of the picture for materials that read it, or let it go.
+    pub(super) fn keep_scene_copy(&mut self, gpu: &Gpu, wanted: bool) {
+        self.materials.keep_scene_copy(gpu, wanted);
+    }
+
+    pub(super) fn scene_copy(&self) -> Option<&SceneCopy> {
+        self.materials.scene_copy()
     }
 
     /// Group 3 of a material with samplers.

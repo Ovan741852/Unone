@@ -1037,7 +1037,8 @@ export type ShaderApi = {
     -- What a declared mesh sampler reads; nil unbinds (the sampler reads zero).
     setTexture: (materialId: string, sampler: string, source: ShaderTextureSource?) -> (),
 }
-export type ShaderTextureSource = {asset: string} | {data: string}
+-- scene: the picture the mesh is drawn into, as it is just before; meshes that read it come after all else that is solid.
+export type ShaderTextureSource = {asset: string} | {data: string} | {scene: "color" | "depth"}
 -- Texels are little-endian: rgba8 4 bytes (read 0..1), r32i/r32f 4 bytes, rgba32i/rgba32f 16 bytes.
 export type DataTextureFormat = "rgba8" | "r32i" | "rgba32i" | "r32f" | "rgba32f"
 export type DataTexture = {width: number, height: number, format: DataTextureFormat, data: buffer}

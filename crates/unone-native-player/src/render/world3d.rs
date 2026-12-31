@@ -9,8 +9,10 @@ use super::{
     clock::GpuClock,
     Gpu, R, Stats, stats::Phase,
     batches::{Batch, Batches, LodCache, RECORD_BYTES, entity_instance},
+    gpu::FrameTargets,
     meshes::Meshes,
     scene2d::Scene2d,
+    scene_copy::SceneCopy,
     scene_pass::ScenePass,
     textures::Textures,
 };
@@ -282,14 +284,13 @@ impl World3d {
             stats.at_level(b.lod, b.count as u64);
         }
     }
-    /// The sun's shadows, then the sky, the batches, the runtime meshes of
-    /// `scene` and the particles into `color` over `depth`. With `scene_visible` off (the world hidden or the
-    /// declared scene pass disabled) the pass only clears.
+    /// The sun's shadows, then the sky, the batches, the runtime meshes of `scene` and the particles. With `scene_visible`
+    /// off (the world hidden or the declared scene pass disabled) the pass only clears. A mesh that reads the picture gets
+    /// a copy of what is there before it, and the rest is drawn in a second pass.
     pub(super) fn draw(
         &self,
         encoder: &mut wgpu::CommandEncoder,
-        color: wgpu::RenderPassColorAttachment<'_>,
-        (depth, keep_depth): (&wgpu::TextureView, bool),
+        onto: WorldTarget<'_>,
         scene: &Scene2d,
         scene_visible: bool,
         clock: &GpuClock,
@@ -299,34 +300,66 @@ impl World3d {
         if lighting.casts_shadows() && scene_visible {
             self.draw_shadows(encoder, clock);
         }
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: None,
-            color_attachments: &[Some(color)],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: depth,
-                depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(1.),
-                    store: if keep_depth { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard },
-                }),
-                stencil_ops: None,
-            }),
-            timestamp_writes: clock.pass("world"),
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        let copy = onto.copy.filter(|_| scene_visible && scene.reads_picture());
+        let mut pass = onto.begin(encoder, true, copy.is_none(), clock);
         if lighting.shows_sky() && scene_visible {
             self.draw_sky(&mut pass, stats);
         }
         pass.set_pipeline(&self.pass.mesh_pipeline);
         pass.set_bind_group(0, &self.pass.camera_group, &[]);
         pass.set_bind_group(2, lighting.bind_group(), &[]);
-        if scene_visible {
-            self.draw_meshes(&mut pass, stats);
-            scene.draw_world(&mut pass, stats, |pass, stats| {
-                pass.set_bind_group(0, &self.pass.camera_group, &[]);
-                self.particles.draw(pass);
-                stats.draw_uncounted(self.particles.draw_calls());
-            });
+        if !scene_visible {
+            return;
         }
+        self.draw_meshes(&mut pass, stats);
+        self.draw_runtime(&mut pass, scene, false, stats);
+        drop(pass);
+        if let Some(copy) = copy {
+            copy.take(encoder, onto.view, onto.targets);
+            self.draw_runtime(&mut onto.begin(encoder, false, true, clock), scene, true, stats);
+        }
+    }
+
+    /// The runtime meshes, the effects and the particles before the first mesh that reads the picture, or from it on.
+    fn draw_runtime(&self, pass: &mut wgpu::RenderPass<'_>, scene: &Scene2d, after: bool, stats: &mut Stats) {
+        scene.draw_world(pass, after, stats, |pass, stats| {
+            pass.set_bind_group(0, &self.pass.camera_group, &[]);
+            self.particles.draw(pass);
+            stats.draw_uncounted(self.particles.draw_calls());
+        });
+    }
+}
+
+/// What the world is drawn into, and what of it is read afterwards.
+#[derive(Clone, Copy)]
+pub(super) struct WorldTarget<'a> {
+    pub(super) targets: &'a FrameTargets,
+    pub(super) view: &'a wgpu::TextureView,
+    pub(super) clear: wgpu::Color,
+    pub(super) keep_color: bool,
+    pub(super) keep_depth: bool,
+    /// Where meshes that read the picture find it.
+    pub(super) copy: Option<&'a SceneCopy>,
+}
+
+impl WorldTarget<'_> {
+    /// The world pass, or one of its halves.
+    fn begin<'e>(&self, encoder: &'e mut wgpu::CommandEncoder, first: bool, last: bool, clock: &GpuClock) -> wgpu::RenderPass<'e> {
+        let color = if first { wgpu::LoadOp::Clear(self.clear) } else { wgpu::LoadOp::Load };
+        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("native-3d-world"),
+            color_attachments: &[Some(self.targets.color(self.view, color, self.keep_color || !last))],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: self.targets.pass_depth(),
+                depth_ops: Some(wgpu::Operations {
+                    load: if first { wgpu::LoadOp::Clear(1.) } else { wgpu::LoadOp::Load },
+                    store: if self.keep_depth || !last { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard },
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: clock.pass("world"),
+            occlusion_query_set: None,
+            multiview_mask: None,
+        })
     }
 }

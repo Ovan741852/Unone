@@ -4,6 +4,8 @@
 // which of two meshes of one order is nearer, or was there first, is not in it.
 import {particleLayers} from './particle-rows.mjs';
 
+/** Whether a material reads the picture its meshes are drawn into (samplers with {"scene": ...}). */
+export const readsScene=definition=>{for(const name in definition?.samplers)if(definition.samplers[name].source?.scene!==undefined)return true;return false;};
 /** Where each item is: `{name: {place, solid?}}`. What has no item is not drawn. */
 export const placesOf=world=>world?.picture??told(world??{});
 /** The items first to last, each `{name, place, solid?}`. */
@@ -19,9 +21,9 @@ function told(world){
  for(const layer of layers)places['sprites:'+layer]={place:layer};
  if(world.projected_world_visible===false)return places;
  places.world={place:0,solid:true};
- const add=(name,{blend='opaque',order=0}={},z)=>{
+ const add=(name,{blend='opaque',order=0,shader}={},z)=>{
   const beside=flat&&layers.has(order)?z<order/1000?-.25:.25:0;
-  places[name]=blend==='transparent'||blend==='additive'?{place:order+beside}:{place:0,solid:true};
+  places[name]=blend==='transparent'||blend==='additive'?{place:order+beside}:{place:readsScene(world.shader_materials?.[shader])?1:0,solid:true};
  };
  for(const [id,mesh] of Object.entries(world.geometry3d??{})){
   const at=world.geometry3d_placements?.[id],packed=world.geometry3d_instances?.[id],heights=at?.transforms?.map(copy=>copy.position.z)??[0];
