@@ -43,7 +43,7 @@ export function createSpatialHost(module, {backend='cpu', createExecutor}={}) {
       if(backend==='cpu') {metrics.setup({success:true,total_ms:performance.now()-setupStarted,executor_create_ms:0,configure_ms:0,gpu_initialized:false});return;}
       try {
         if(typeof module._unone_web_spatial_request!=='function') throw Error('SPATIAL_ABI_UNAVAILABLE: rebuild the Web runtime');
-        const create=createExecutor??(await import('./spatial-gpu.mjs')).createSpatialGpuExecutor;
+        const create=createExecutor??(await import(new URL('./spatial-gpu.mjs',import.meta.url).href)).createSpatialGpuExecutor;
         if(!active())throw Error('SPATIAL_SESSION_RETIRED');
         createStarted=performance.now();const candidate=await create();
         if(!active()){candidate?.close();throw Error('SPATIAL_SESSION_RETIRED');}

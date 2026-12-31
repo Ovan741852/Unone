@@ -52,12 +52,15 @@ const core=library('core',['runtime-core.mjs','load-project.js','job-binary.mjs'
  'retained-image-generation.mjs','save-publication.mjs','ui-tree-publication.mjs','world-field-publication.mjs','world-tables.mjs',
  'shader-definitions.mjs','open-worker.mjs','deferred-data-host.mjs'].map(p=>'shared/'+p));
 build([core]);
+// The simulation's Worker is one script with all it needs: a page can hand it over whole (open-worker.mjs). It lies
+// where its parts lay, so what they look for beside themselves is beside it.
+writeFileSync('shared/runtime-worker.js','globalThis.unoneScript??=location.href;\n'+read('shared/runtime-worker.js').replace(/beside\((?='\.\/)/g,'import('));
+esbuild('shared/runtime-worker.js','--bundle','--format=iife','--legal-comments=eof','--minify-whitespace','--outdir=out','--outbase=.','--define:import.meta.url=unoneScript');
 redirect(inputs['out/'+core],core);
 // Stable module names for replay tools. Workers can import the same core directly.
 for(const path of ['runtime-core.mjs','load-project.js'])
  writeFileSync('out/shared/'+path,"export * from './core.js';\n");
-for(const path of ['shared/runtime-worker.js','shared/job-worker.js'])
- writeFileSync('out/'+path,read(path).replace(/beside\('\.\/(runtime-core|instance-transfer|job-binary)\.mjs'\)/g,"beside('./core.js')"));
+writeFileSync('out/shared/job-worker.js',read('shared/job-worker.js').replace(/beside\('\.\/(runtime-core|job-binary)\.mjs'\)/g,"beside('./core.js')"));
 
 const common=['shared/renderer-contract.mjs','shared/presentation-policy.mjs','shared/ktx2-images.mjs','shared/image-staging.mjs','shared/projected-frame-material.mjs',
  'shared/picture-list.mjs','shared/projected-geometry.js','shared/heightfields.js','renderer/mesh.js','renderer/texture-cache-policy.js',

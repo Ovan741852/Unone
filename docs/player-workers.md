@@ -12,7 +12,11 @@ A sandboxed frame without `allow-same-origin` may not open a Worker by its addre
 The player opens every Worker it needs there through a script of its own
 (`web/shared/open-worker.mjs`), which the page's Content-Security-Policy has to allow:
 `worker-src blob:`. The page compiles the WebAssembly while it loads pictures and
-fonts, and hands the compiled module to the Worker.
+fonts, and hands the compiled module to the Worker. Such a frame has no browser
+cache either, so the page asks for the Worker's two scripts with everything else it
+opens with and hands them over as text; an export joins the simulation's Worker into
+one script for that. Left to itself the Worker would ask for three files in a row,
+half a second on a line that takes 150 ms there and back.
 
 The exported main-thread player and simulation Worker use the same command adapter.
 Input, pause/step, project restart, save data and development commands pass through

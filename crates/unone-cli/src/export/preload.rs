@@ -4,7 +4,7 @@
 use anyhow::{Context, Result};
 
 use super::replace_required;
-use crate::hosts::{PresentationSettings, RendererMode};
+use crate::hosts::{PresentationSettings, RendererMode, RuntimeBackend};
 
 const PLAYER: &str = "web/player/main.js";
 const ADAPTER: &str = "web/renderer/three.js";
@@ -12,6 +12,8 @@ const ADAPTER: &str = "web/renderer/three.js";
 const THREE: &str = "web/vendor/three/three.player.min.js";
 /// A production export's compiled scripts, fetched before Core starts.
 const SCRIPTS: [&str; 2] = ["content/script.luaubc", "content/script-modules.luaubc"];
+/// The simulation's Worker, where the game runs in one.
+const WORKER: &str = "web/shared/runtime-worker.js";
 const PLAYER_TAG: &str = "<script type=\"module\" src=\"web/player/main.js\">";
 
 /// Tells whatever serves the page that the game loads its own pictures: nobody has to fetch them all ahead.
@@ -70,7 +72,14 @@ pub(super) fn add_startup_preloads(
     let mut links = if presentation.load_all_first { EVERYTHING } else { ON_DEMAND }.to_owned();
     // The page compiles the engine, and hands it to the Worker where the game runs in one.
     links += &format!("<link rel=\"preload\" as=\"fetch\" crossorigin href=\"runtime/{}\">", runtime.1);
-    links += &format!("<link rel=\"preload\" as=\"script\" href=\"runtime/{}\">", runtime.0);
+    // A page in a sandboxed frame reads these scripts itself and hands them over (web/shared/open-worker.mjs).
+    if presentation.runtime_backend == RuntimeBackend::Main {
+        links += &format!("<link rel=\"preload\" as=\"script\" href=\"runtime/{}\">", runtime.0);
+    } else {
+        for path in [&format!("runtime/{}", runtime.0), WORKER] {
+            links += &format!("<link rel=\"preload\" as=\"fetch\" crossorigin href=\"{path}\">");
+        }
+    }
     for path in SCRIPTS.into_iter().filter(|path| ships(path) && !packed.contains(*path)) {
         links += &format!("<link rel=\"preload\" as=\"fetch\" crossorigin href=\"{path}\">");
     }
@@ -164,8 +173,9 @@ mod tests {
     #[test]
     fn the_page_preloads_what_startup_imports_and_nothing_it_may_never_load() {
         let modules = ["web/player/a.mjs", "web/shared/b.mjs?build=1", THREE];
-        for backend in ["{}", "{\"runtime_backend\":\"worker\"}", "{\"runtime_backend\":\"auto\"}"] {
-            assert_eq!(hrefs(backend), [vec!["runtime/p.wasm", "runtime/p.js", SCRIPTS[0]], modules.to_vec()].concat());
+        assert_eq!(hrefs("{}"), [vec!["runtime/p.wasm", "runtime/p.js", SCRIPTS[0]], modules.to_vec()].concat());
+        for backend in ["{\"runtime_backend\":\"worker\"}", "{\"runtime_backend\":\"auto\"}"] {
+            assert_eq!(hrefs(backend), [vec!["runtime/p.wasm", "runtime/p.js", WORKER, SCRIPTS[0]], modules.to_vec()].concat());
         }
         let custom = "{\"renderer_mode\":\"custom\",\"renderer_module\":\"own.mjs\",\"renderer_files\":[\"own.mjs\",\"own.css\"]}";
         assert_eq!(hrefs(custom)[3..], ["web/player/a.mjs", "web/shared/b.mjs?build=1", THREE, "content/own.mjs"]);

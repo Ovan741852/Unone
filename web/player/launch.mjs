@@ -44,9 +44,9 @@ export const drawsBetweenTicks=(presentation,renderer)=>
 // Order and failure behaviour do not change: Core is still constructed only after images, and a failed fetch here is
 // reported by the step that needs it.
 export function warmStartup(presentation,{prefetchRuntime,picksWorker,warmWorker}){
- const kind=runtimeKind(presentation);
- prefetchRuntime(runtimeUrl());
- if(kind==='worker'||kind==='auto'&&picksWorker())warmWorker();
+ const kind=runtimeKind(presentation),forWorker=kind==='worker'||kind==='auto'&&picksWorker();
+ prefetchRuntime(runtimeUrl(),{forWorker});
+ if(forWorker)warmWorker();
  const probe=document.createElement('link');
  if(!probe.relList?.supports?.('modulepreload'))return;
  for(const href of new Set([THREE_LIBRARY_URL,...rendererModuleUrls(presentation)])){

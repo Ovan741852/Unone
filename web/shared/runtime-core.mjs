@@ -3,6 +3,7 @@ import {chooseJobWorkers,createJobPool,jobRequest} from './job-pool.mjs';
 import {loadProject,readObservation,releaseObservationResources} from './load-project.js';
 import {createSpatialHost} from './spatial-host.mjs';
 import {createDeferredDataHost} from './deferred-data-host.mjs';
+import {scriptToHandOver} from './open-worker.mjs';
 const commandEncoder=new TextEncoder(),controlDecoder=new TextDecoder('utf-8',{fatal:true});
 export function createRuntimeCore(module,{url,jobPolicy={},device={},spatialBackend='cpu',createSpatialExecutor,requirePhysicalViewport=true,profile=false,readDeferredSource,observationDigest=true,packEntityPoses=false,packParticles=null,observationKeys=null}={}){
  if(typeof requirePhysicalViewport!=='boolean')throw Error('VIEWPORT_POLICY_INVALID');
@@ -173,20 +174,26 @@ export const RUNTIME_WASM='unone_player.wasm';
  * with steps that come before Core (image preparation, fonts). Nothing is evaluated, instantiated or constructed:
  * loadRuntime still creates Core, and only when it is called. A failed prefetch only means loadRuntime fetches the
  * binary itself, exactly as without a prefetch. Returns the compile promise, or null when this realm cannot prefetch.
- * A page whose simulation runs in a Worker hands it the compiled module (`prefetchedRuntime`).
+ * A page whose simulation runs in a Worker (`forWorker`) hands it the compiled module, and the script where the Worker
+ * would have to download that again (`prefetchedRuntime`).
  */
-export function prefetchRuntime(url,{fetchImpl=globalThis.fetch,compileStreaming=globalThis.WebAssembly?.compileStreaming,doc=globalThis.document}={}){
+export function prefetchRuntime(url,{forWorker=false,origin=globalThis.origin,fetchImpl=globalThis.fetch,compileStreaming=globalThis.WebAssembly?.compileStreaming,doc=globalThis.document}={}){
  if(runtimePromise)return null;
  if(runtimePrefetch)return runtimePrefetch.url===url?runtimePrefetch.module:null;
  if(typeof fetchImpl!=='function'||typeof compileStreaming!=='function')return null;
- try{const link=doc?.createElement?.('link');if(link&&doc.head){link.rel='preload';link.as='script';link.href=url;doc.head.append(link);}}catch{/* only a hint */}
+ const script=forWorker&&origin==='null'?scriptToHandOver(url,{origin,fetchImpl}):null;
+ if(!script)try{const link=doc?.createElement?.('link');if(link&&doc.head){link.rel='preload';link.as='script';link.href=url;doc.head.append(link);}}catch{/* only a hint */}
  let module;try{module=Promise.resolve(compileStreaming.call(globalThis.WebAssembly,fetchImpl(new URL(RUNTIME_WASM,url).href,{credentials:'same-origin'})));}catch(error){module=Promise.reject(error);}
  module.catch(()=>{});
- runtimePrefetch={url,module};
+ runtimePrefetch={url,module,script};
  return module;
 }
-/** The compiled module of prefetchRuntime(url), or null where there is none. */
-export const prefetchedRuntime=async url=>runtimePrefetch?.url===url?runtimePrefetch.module.catch(()=>null):null;
+/** What prefetchRuntime(url) has for a Worker: the compiled module and the script, each null where there is none. */
+export async function prefetchedRuntime(url){
+ if(runtimePrefetch?.url!==url)return {wasm:null,script:null};
+ const [wasm,script]=await Promise.all([runtimePrefetch.module.catch(()=>null),runtimePrefetch.script]);
+ return {wasm,script};
+}
 // Emscripten's instantiateWasm hook: instantiate the prefetched module, or fetch the binary like the loader would.
 function prefetchedInstantiation(url,module){
  return (imports,receive)=>{

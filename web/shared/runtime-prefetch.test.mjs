@@ -18,6 +18,15 @@ test('prefetch downloads and compiles the binary next to the runtime once, and h
   assert.deepEqual(d.nodes.map(n=>[n.rel,n.as,n.href]),[['preload','script',URL_JS]]);
 });
 
+test('a Worker gets the module, and in a sandboxed page the script as well instead of a hint',async()=>{
+  for(const [origin,script,hints] of [['https://player.invalid',null,1],['null','the script',0]]){
+    const core=await fresh(),d=doc(),fetchImpl=async()=>({ok:true,text:async()=>'the script'});
+    core.prefetchRuntime(URL_JS,{forWorker:true,origin,fetchImpl,compileStreaming:async()=>'compiled',doc:d});
+    assert.deepEqual(await core.prefetchedRuntime(URL_JS),{wasm:'compiled',script});assert.equal(d.nodes.length,hints);
+    assert.deepEqual(await core.prefetchedRuntime('https://other.invalid/r.js'),{wasm:null,script:null});
+  }
+});
+
 test('without fetch or streaming compile there is no prefetch, and nothing throws',async()=>{
   const core=await fresh();
   assert.equal(core.prefetchRuntime(URL_JS,{fetchImpl:null,compileStreaming:()=>{},doc:doc()}),null);

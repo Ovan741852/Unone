@@ -1,19 +1,25 @@
 import {createRuntimeCore,loadRuntime,prefetchedRuntime} from './runtime-core.mjs';
 import {InstanceReceiver} from './instance-transfer.mjs';
-import {openWorker} from './open-worker.mjs';
+import {openWorker,scriptToHandOver} from './open-worker.mjs';
 import {withSum} from './deferred-data-host.mjs';
 const FIRST_ANSWER_MS=10000;
 let early=null;
-const open=WorkerClass=>{if(!WorkerClass)throw Error('WORKER_UNAVAILABLE');return openWorker(new URL('./runtime-worker.js',import.meta.url),WorkerClass);};
+async function open(WorkerClass){
+ if(!WorkerClass)throw Error('WORKER_UNAVAILABLE');
+ const url=new URL('./runtime-worker.js',import.meta.url);
+ return openWorker(url,WorkerClass,globalThis.origin,await scriptToHandOver(url));
+}
 /** Opens the simulation's Worker ahead, so that its scripts load beside everything else the page waits for. */
 export function warmWorker(WorkerClass=globalThis.Worker){
  if(early)return;
- try{const worker=open(WorkerClass);early={worker,error:null};worker.onerror=event=>{early={worker,error:Error('WORKER_FAILED: '+event.message)};};}catch{/* asked for in earnest, it says so */}
+ const ahead=early={worker:open(WorkerClass),error:null};
+ ahead.worker.then(worker=>{worker.onerror=event=>{ahead.error=Error('WORKER_FAILED: '+event.message);};},()=>{/* asked for in earnest, it says so */});
 }
-function takeWorker(WorkerClass){
+async function takeWorker(WorkerClass){
  const taken=early;early=null;
- if(taken?.error){taken.worker.terminate();throw taken.error;}
- return taken?.worker??open(WorkerClass);
+ const worker=await(taken?.worker??open(WorkerClass));
+ if(taken?.error){worker.terminate();throw taken.error;}
+ return worker;
 }
 /** Whether `auto` is a Worker here: with fewer processors the page and the simulation would only take turns. */
 export const picksWorker=(device={cores:globalThis.navigator?.hardwareConcurrency},WorkerClass=globalThis.Worker)=>typeof WorkerClass==='function'&&device.cores>2;
@@ -33,7 +39,7 @@ async function openBackend({kind,url,timeoutMs=30000,firstAnswerMs=timeoutMs,job
  const reads=new Map();
  function shutdown(error=Error('RUNTIME_CLOSED')){closed=true;port?.close();for(const read of reads.values())read.abort();reads.clear();worker?.terminate();core?.close();receiver.clear();if(current){clearTimeout(current.timer);current.reject(error);current=null;}}
  if(kind==='worker'){
-  worker=takeWorker(WorkerClass);
+  worker=await takeWorker(WorkerClass);
   worker.onerror=event=>shutdown(Error('WORKER_FAILED: '+event.message));
   worker.onmessage=({data})=>{
    const arrived=profiler?profiler.now():0;if(!current||data.id!==current.id){shutdown(Error('WORKER_RESPONSE_STALE'));return;}
@@ -112,6 +118,6 @@ async function openBackend({kind,url,timeoutMs=30000,firstAnswerMs=timeoutMs,job
  // `owner` is the caller's profile identity; it is ignored when profiling is disabled. A Worker's answer waits for the
  // promise `after`, so that until then what the last request brought stays as it is, its memory included.
  function request(command,owner,after=null){if(profiler)return profiledRequest(command,owner,after);if(closed)return Promise.reject(Error('RUNTIME_CLOSED'));if(pending>=32)return Promise.reject(Error('RUNTIME_QUEUE_FULL'));pending++;const result=enqueue(command,null,after);tail=result.catch(()=>{});return result.finally(()=>pending--);}
- if(worker){try{const wasm=await prefetchedRuntime(url);await request({kind:'init',url,...(wasm?{wasm}:{}),jobPolicy,device,spatialBackend,requirePhysicalViewport,...(observationDigest?{}:{observationDigest:false}),...(observationKeys===null?{}:{observationKeys}),...(profiler?{profile:true}:{})});}catch(error){shutdown(error);throw error;}}
+ if(worker){try{const {wasm,script}=await prefetchedRuntime(url);await request({kind:'init',url,...(wasm?{wasm}:{}),...(script?{script}:{}),jobPolicy,device,spatialBackend,requirePhysicalViewport,...(observationDigest?{}:{observationDigest:false}),...(observationKeys===null?{}:{observationKeys}),...(profiler?{profile:true}:{})});}catch(error){shutdown(error);throw error;}}
  return {kind,request,close:shutdown,report:()=>({...metrics,pending,closed}),memory:batch=>core?core.module.HEAPU8.buffer:receiver.memory(batch)};
 }
