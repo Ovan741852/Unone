@@ -562,6 +562,9 @@ cargo run -p unone-cli -- --json api describe audio.loop
 
 One-shots and loops are published differently, and the difference matters:
 
+For the sounds of a game, start from the shared modules `sounds` and `sound-rules` ([sounds.md](sounds.md)): what may sound
+together, what steps back for what, and what is still in a pause are rules there. This chapter is what they are built on.
+
 - `api.audio.play(asset, options?)` fires a one-shot. It appears in
   `world.audio_events` for exactly one frame and is gone from the next, like a
   contact. The engine never learns when the clip finished — that would need a
