@@ -735,6 +735,8 @@ mod tests {
         native_wgpu_export_gate(&quiet, Some(&startup)).unwrap();
         let worker = PresentationSettings { runtime_backend: RuntimeBackend::Worker, ..PresentationSettings::default() };
         assert!(native_wgpu_export_gate(&quiet, Some(&worker)).unwrap_err().to_string().contains("runtime_backend"));
+        let auto: PresentationSettings = serde_json::from_value(json!({"runtime_backend": "auto"})).unwrap();
+        native_wgpu_export_gate(&quiet, Some(&auto)).unwrap();
         assert!(!serde_json::to_string(&worker).unwrap().contains("simulate_ahead"), "an undeclared setting is not written");
         let ahead = |extra: serde_json::Value| {
             let mut value = json!({"simulate_ahead": true});
@@ -742,6 +744,7 @@ mod tests {
             serde_json::from_value::<PresentationSettings>(value).unwrap().validate_renderer()
         };
         ahead(json!({"runtime_backend": "worker"})).unwrap();
+        ahead(json!({"runtime_backend": "auto"})).unwrap();
         assert!(ahead(json!({})).unwrap_err().to_string().contains("SIMULATE_AHEAD_WORKER_REQUIRED"));
         let physical = json!({"runtime_backend": "worker", "physical_input": "ordered_physical_v1"});
         assert!(ahead(physical).unwrap_err().to_string().contains("SIMULATE_AHEAD_PHYSICAL_INPUT_UNSUPPORTED"));

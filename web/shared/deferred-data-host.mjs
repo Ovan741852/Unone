@@ -3,6 +3,14 @@
 const decoder=new TextDecoder('utf-8',{fatal:true});
 const uint=value=>Number.isInteger(value)&&value>0&&value<=0xffffffff;
 
+/** A file's bytes with their SHA-256, which its receipt names. */
+export async function withSum(bytes){
+  if(!(bytes instanceof Uint8Array))throw Error('DEFERRED_DATA_BYTES_INVALID');
+  const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+  return {bytes,sha256:Array.from(hash,b=>b.toString(16).padStart(2,'0')).join('')};
+}
+
+/** `readSource(source,signal)` gives the bytes of a file, or what `withSum` made of them where this realm has no SHA-256. */
 export function createDeferredDataHost(module,payload,{baseURL,readSource}={}){
   const files=new Map((payload?.data_assets??[]).filter(asset=>asset.on_demand===true).map(asset=>[asset.id,asset.source]));
   if(!files.size)return null;
@@ -20,12 +28,11 @@ export function createDeferredDataHost(module,payload,{baseURL,readSource}={}){
     const job={controller,state:'loading',bytes:null,sha256:null,done:null};
     job.done=(async()=>{
       try{
-        const bytes=await (readSource??fetchBytes)(source,controller.signal);
+        const read=await (readSource??fetchBytes)(source,controller.signal);
         if(controller.signal.aborted)return;
-        if(!(bytes instanceof Uint8Array))throw Error('DEFERRED_DATA_BYTES_INVALID');
-        const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+        const {bytes,sha256}=read?.sha256?read:await withSum(read);
         if(controller.signal.aborted)return;
-        job.bytes=bytes;job.sha256=Array.from(hash,b=>b.toString(16).padStart(2,'0')).join('');job.state='ready';
+        job.bytes=bytes;job.sha256=sha256;job.state='ready';
       }catch{if(!controller.signal.aborted)job.state='failed';}
     })();
     return job;

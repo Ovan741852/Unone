@@ -39,12 +39,14 @@ export const drawsBetweenTicks=(presentation,renderer)=>
  presentation.interpolation===true||!isOfficial(presentation)||!!presentation.render_extensions?.length||renderer?.animates?.()!==false;
 
 // Start fetching what later startup steps need but that does not depend on images or fonts: the runtime script and
-// its WebAssembly (downloaded and compiled, not instantiated), the renderer's modules and the WebGL library (fetched and
+// its WebAssembly (downloaded and compiled, not instantiated), the simulation's Worker where there is one, the renderer's modules and the WebGL library (fetched and
 // parsed by modulepreload, not evaluated). Over a slow link these used to wait for image preparation one after another.
 // Order and failure behaviour do not change: Core is still constructed only after images, and a failed fetch here is
 // reported by the step that needs it.
-export function warmStartup(presentation,prefetchRuntime){
- if(runtimeKind(presentation)==='main')prefetchRuntime(runtimeUrl());
+export function warmStartup(presentation,{prefetchRuntime,picksWorker,warmWorker}){
+ const kind=runtimeKind(presentation);
+ prefetchRuntime(runtimeUrl());
+ if(kind==='worker'||kind==='auto'&&picksWorker())warmWorker();
  const probe=document.createElement('link');
  if(!probe.relList?.supports?.('modulepreload'))return;
  for(const href of new Set([THREE_LIBRARY_URL,...rendererModuleUrls(presentation)])){

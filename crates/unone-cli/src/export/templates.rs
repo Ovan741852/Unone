@@ -201,6 +201,7 @@ pub(crate) const WEB_FILES: &[&str] = &[
     "shared/world-field-publication.mjs",
     "shared/world-tables.mjs",
     "shared/shader-definitions.mjs",
+    "shared/open-worker.mjs",
     "shared/entity-poses.mjs",
     "shared/particle-rows.mjs",
     "shared/picture-list.mjs",

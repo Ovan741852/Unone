@@ -1,5 +1,10 @@
 // Classic Worker: Emscripten's shipped web glue is loaded without a second VM on main.
 let core,transfer,packetBuffers,failed=false,profile=false;
+// A page of an opaque origin opens this script through one of its own (open-worker.mjs), which leaves its address here.
+const beside=name=>globalThis.unoneScript?import(new URL(name,unoneScript).href):import(name);
+const home=()=>globalThis.unoneScript?new URL(unoneScript).origin:location.origin;
+// Read at once: the page opens the Worker well before it has something for it to do.
+const modules=Promise.all([beside('./runtime-core.mjs'),beside('./instance-transfer.mjs')]);modules.catch(()=>{});
 const MAX_TICKS=32;
 // Commands that only set something. The Core answers them with the observation of the last tick, which the page has, and whose
 // buffers (live particles) went to it: they cannot be transferred twice, so the page gets none.
@@ -8,13 +13,13 @@ const SETS=new Set(['safeArea','aspect']);
 const profiled=extra=>profile?{profile:{time_origin:performance.timeOrigin,...extra,core:core?.trace()??null}}:{};
 function pageReader(port){
  const reads=new Map();let serial=0;
- port.onmessage=({data:{id,bytes}})=>reads.get(id)?.(bytes);
+ port.onmessage=({data:{id,...file}})=>reads.get(id)?.(file);
  return (source,signal)=>new Promise((resolve,reject)=>{
   const id=++serial;
-  const abort=()=>{port.postMessage({id});finish();};
-  function finish(bytes){
+  const abort=()=>{port.postMessage({id});finish({});};
+  function finish(file){
    reads.delete(id);signal.removeEventListener('abort',abort);
-   if(bytes)resolve(bytes);else reject(Error('CONTENT_LOAD_FAILED'));
+   if(file.bytes)resolve(file);else reject(Error('CONTENT_LOAD_FAILED'));
   }
   reads.set(id,finish);signal.addEventListener('abort',abort,{once:true});port.postMessage({id,source});
  });
@@ -23,7 +28,7 @@ onmessage=async({data})=>{
  const {id,command,recycled=[]}=data??{};const received=profile?performance.now():0;
  try{
   if(!Number.isSafeInteger(id)||id<1||failed)throw Error('WORKER_SESSION_INVALID');
-  if(!core){if(command?.kind!=='init'||Object.keys(command).some(k=>!['kind','url','jobPolicy','device','spatialBackend','requirePhysicalViewport','observationDigest','observationKeys','profile'].includes(k))||![undefined,true].includes(command.profile))throw Error('WORKER_INIT_REQUIRED');profile=command.profile===true;const [{createRuntimeCore,loadRuntime},{InstanceTransfer,...packets}]=await Promise.all([import('./runtime-core.mjs'),import('./instance-transfer.mjs')]);const url=new URL(command.url);if(url.origin!==location.origin)throw Error('WORKER_RUNTIME_ORIGIN_INVALID');core=createRuntimeCore(await loadRuntime(url.href,url=>importScripts(url)),{url:url.href,readDeferredSource:data.content?pageReader(data.content):undefined,jobPolicy:command.jobPolicy,device:command.device,spatialBackend:command.spatialBackend,requirePhysicalViewport:command.requirePhysicalViewport,observationDigest:command.observationDigest!==false,packEntityPoses:true,packParticles:'rows',observationKeys:command.observationKeys??null,profile});transfer=new InstanceTransfer();packetBuffers=packets.packetBuffers;postMessage({id,ok:true,packet:{value:null,updates:[],removed:[]}});return;}
+  if(!core){if(command?.kind!=='init'||Object.keys(command).some(k=>!['kind','url','jobPolicy','device','spatialBackend','requirePhysicalViewport','observationDigest','observationKeys','profile','wasm'].includes(k))||![undefined,true].includes(command.profile))throw Error('WORKER_INIT_REQUIRED');profile=command.profile===true;const [{createRuntimeCore,loadRuntime},{InstanceTransfer,...packets}]=await modules;const url=new URL(command.url);if(url.origin!==home())throw Error('WORKER_RUNTIME_ORIGIN_INVALID');core=createRuntimeCore(await loadRuntime(url.href,url=>importScripts(url),command.wasm),{url:url.href,readDeferredSource:data.content?pageReader(data.content):undefined,jobPolicy:command.jobPolicy,device:command.device,spatialBackend:command.spatialBackend,requirePhysicalViewport:command.requirePhysicalViewport,observationDigest:command.observationDigest!==false,packEntityPoses:true,packParticles:'rows',observationKeys:command.observationKeys??null,profile});transfer=new InstanceTransfer();packetBuffers=packets.packetBuffers;postMessage({id,ok:true,packet:{value:null,updates:[],removed:[]}});return;}
   transfer.recycle(recycled);if(command.kind==='load')transfer.reset();
   // `ticks` runs several due ticks as one command, each with its own packet: what a tick publishes once (audio, saves)
   // is never lost to the next. Its executor marks are the last tick's.

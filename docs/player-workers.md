@@ -1,7 +1,20 @@
 # Optional async player and performance evidence
 
-`player.presentation.json` selects `runtime_backend: "main" | "worker"`. The
-exported main-thread player and simulation Worker use the same command adapter.
+`player.presentation.json` selects `runtime_backend: "main" | "worker" | "auto"`
+(`main` when undeclared). `auto` is for a game whose busiest scenes take most of a
+frame: it runs the simulation in a Worker where the machine has more than two
+processors and the Worker answers, and on the page everywhere else, so a frame
+takes as long as the longer of the two and not their sum. The result of a tick
+shows one frame later than on the page, so a light game stays with `main`. The
+native player ignores the key; it [does the same by itself](profiling.md#rules-and-drawing-on-their-own-threads).
+
+A sandboxed frame without `allow-same-origin` may not open a Worker by its address.
+The player opens every Worker it needs there through a script of its own
+(`web/shared/open-worker.mjs`), which the page's Content-Security-Policy has to allow:
+`worker-src blob:`. The page compiles the WebAssembly while it loads pictures and
+fonts, and hands the compiled module to the Worker.
+
+The exported main-thread player and simulation Worker use the same command adapter.
 Input, pause/step, project restart, save data and development commands pass through
 an ordered bounded queue. RAF rendering stays separate from async simulation;
 only one simulation tick runs at a time. Hidden/pause time is not simulated later.
@@ -50,7 +63,7 @@ not change is the same frozen object with the same handles in the next frame,
 and is neither copied nor compared again. Other packed resources use
 publication-specific handles.
 
-`simulate_ahead: true` (with `runtime_backend: "worker"`) batches the due
+`simulate_ahead: true` (with `runtime_backend: "worker"` or `"auto"`) batches the due
 ticks into one command and allows the Worker to prepare a tick early when
 work approaches a step. It can add input latency. Ordered physical input
 is unsupported in this mode. With either setting the scheduler bounds catch-up

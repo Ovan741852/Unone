@@ -57,7 +57,7 @@ pub struct PresentationSettings {
     pub runtime_backend: RuntimeBackend,
     /// The simulation Worker runs the next ticks while the page draws the
     /// current ones, for one more frame of input latency
-    /// (docs/player-workers.md). Needs `runtime_backend: "worker"`.
+    /// (docs/player-workers.md). Needs `runtime_backend: "worker"` or `"auto"`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub simulate_ahead: bool,
     pub job_policy: JobPolicy,
@@ -258,8 +258,8 @@ impl PresentationSettings {
         }
         if self.simulate_ahead {
             ensure!(
-                self.runtime_backend == RuntimeBackend::Worker,
-                coded!("SIMULATE_AHEAD_WORKER_REQUIRED", "simulate_ahead needs runtime_backend: \"worker\"")
+                self.runtime_backend != RuntimeBackend::Main,
+                coded!("SIMULATE_AHEAD_WORKER_REQUIRED", "simulate_ahead needs runtime_backend: \"worker\" or \"auto\"")
             );
             ensure!(
                 self.physical_input.is_none(),
@@ -506,6 +506,8 @@ pub enum RuntimeBackend {
     #[default]
     Main,
     Worker,
+    /// The Web player picks: a Worker where the machine and the page allow one, or the page itself.
+    Auto,
 }
 
 pub fn load_presentation(project: &Path) -> Result<Option<PresentationSettings>> {

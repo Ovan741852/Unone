@@ -1,3 +1,4 @@
+import {openWorker} from './open-worker.mjs';
 // Resource policy is host-only. It must never choose gameplay delivery ticks.
 export function chooseJobWorkers(options={},device={}) {
   if(Object.keys(options).some(k=>!['mode','max_workers','memory_budget_mb'].includes(k)))throw Error('JOB_POLICY_UNKNOWN_FIELD');
@@ -29,7 +30,7 @@ export function createJobPool({url,workers,executeInline,WorkerClass=globalThis.
   function finish(slot,error,result){const task=slot.task;if(!task)return;slot.task=null;clearTimeout(slot.timer);active--;if(error){metrics.failures++;record({job:task.work.id,source_path:task.work.path,backend:"worker",error:String(error)});task.reject(error);}else{metrics.completed++;metrics.output_bytes+=result.output?.byteLength??0;if(result.error)metrics.kernel_errors++;record({job:task.work.id,source_path:task.work.path,backend:"worker",reason:"parallel_kernel",queue_ms:task.dispatched-task.queued,roundtrip_ms:now()-task.dispatched,execution_ms:result.run_ms,executor_profile:result.profile,error:result.error??null});metrics.roundtrip_ms+=now()-task.dispatched;metrics.execution_ms+=result.run_ms;const h=history.get(task.work.source)??{count:0,total:0};h.count++;h.total+=result.run_ms;history.set(task.work.source,h);task.resolve(result);}pump();}
   function fail(error){closed=true;for(const slot of slots){slot.worker.terminate();finish(slot,error);}while(queue.length)queue.shift().reject(error);}
   function makeSlot(){
-    const worker=new WorkerClass(new URL('./job-worker.js',import.meta.url)),slot={worker,ready:false,task:null,timer:null};slots.push(slot);
+    const worker=openWorker(new URL('./job-worker.js',import.meta.url),WorkerClass),slot={worker,ready:false,task:null,timer:null};slots.push(slot);
     slot.timer=setTimeout(()=>fail(Error('JOB_WORKER_BOOT_TIMEOUT')),timeoutMs);
     worker.onerror=e=>fail(Error('JOB_WORKER_FAILED: '+e.message));
     worker.onmessage=({data})=>{

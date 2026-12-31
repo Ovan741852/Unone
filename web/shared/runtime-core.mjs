@@ -173,6 +173,7 @@ export const RUNTIME_WASM='unone_player.wasm';
  * with steps that come before Core (image preparation, fonts). Nothing is evaluated, instantiated or constructed:
  * loadRuntime still creates Core, and only when it is called. A failed prefetch only means loadRuntime fetches the
  * binary itself, exactly as without a prefetch. Returns the compile promise, or null when this realm cannot prefetch.
+ * A page whose simulation runs in a Worker hands it the compiled module (`prefetchedRuntime`).
  */
 export function prefetchRuntime(url,{fetchImpl=globalThis.fetch,compileStreaming=globalThis.WebAssembly?.compileStreaming,doc=globalThis.document}={}){
  if(runtimePromise)return null;
@@ -184,6 +185,8 @@ export function prefetchRuntime(url,{fetchImpl=globalThis.fetch,compileStreaming
  runtimePrefetch={url,module};
  return module;
 }
+/** The compiled module of prefetchRuntime(url), or null where there is none. */
+export const prefetchedRuntime=async url=>runtimePrefetch?.url===url?runtimePrefetch.module.catch(()=>null):null;
 // Emscripten's instantiateWasm hook: instantiate the prefetched module, or fetch the binary like the loader would.
 function prefetchedInstantiation(url,module){
  return (imports,receive)=>{
@@ -192,12 +195,13 @@ function prefetchedInstantiation(url,module){
   return {};
  };
 }
-export async function loadRuntime(url,loader){
+/** `loader` and `wasm`, the compiled module if the page had it, are a Worker's: it has no document to load a script with. */
+export async function loadRuntime(url,loader,wasm){
  if(runtimePromise){if(runtimeURL!==url)throw Error('RUNTIME_URL_CHANGE_REQUIRES_NEW_REALM');return runtimePromise;}
  runtimeURL=url;
  return runtimePromise=new Promise((resolve,reject)=>{
-  const prefetched=runtimePrefetch?.url===url?runtimePrefetch.module:null;
-  globalThis.Module={noInitialRun:true,locateFile:path=>new URL(path,url).href,onRuntimeInitialized(){resolve(globalThis.Module)},onAbort:e=>reject(Error(String(e))),printErr:console.error,...(prefetched&&!loader?{instantiateWasm:prefetchedInstantiation(url,prefetched)}:{})};
+  const prefetched=wasm?Promise.resolve(wasm):!loader&&runtimePrefetch?.url===url?runtimePrefetch.module:null;
+  globalThis.Module={noInitialRun:true,locateFile:path=>new URL(path,url).href,onRuntimeInitialized(){resolve(globalThis.Module)},onAbort:e=>reject(Error(String(e))),printErr:console.error,...(prefetched?{instantiateWasm:prefetchedInstantiation(url,prefetched)}:{})};
   if(loader){globalThis.window=globalThis;globalThis.document={currentScript:{src:url}};try{loader(url);}catch(e){reject(e);}}
   else{const script=document.createElement('script');script.src=url;script.onerror=()=>reject(Error('RUNTIME_LOAD_FAILED'));document.head.append(script);}
  });

@@ -109,7 +109,7 @@ export async function openPlayer({world,picture=async()=>({naturalWidth:8,natura
    const value=publish(),rows=command.input?.physical;if(rows)value.world.physical_input_receipt={profile:rows.profile,epoch:rows.epoch,through_sequence:rows.through_sequence};
    return value;}};
  const stubs={
-  '../shared/runtime-backend.mjs':{createRuntimeBackend:async options=>{page.steps.push('core');page.runtimeOptions=options;return backend;}},
+  '../shared/runtime-backend.mjs':{createRuntimeBackend:async options=>{page.steps.push('core');page.runtimeOptions=options;return backend;},picksWorker:()=>true,warmWorker(){page.steps.push('worker');}},
   '../shared/asset-encoding.js':real=>({...real,
    createAssetCatalog:(...args)=>{page.steps.push('catalog');return real.createAssetCatalog(...args);}}),
   '../shared/image-broker.js':real=>({...real,

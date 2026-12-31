@@ -10,7 +10,7 @@ import {createUiScrollHost} from '../shared/ui-scroll.mjs';
 import {createUiFollow} from '../shared/ui-follow.mjs';
 import {createHostInput,createRendererHostActions} from '../shared/host-input.js';
 import {createPlaybackClocks} from '../shared/async-scheduler.mjs';
-import {createRuntimeBackend} from '../shared/runtime-backend.mjs';
+import {createRuntimeBackend,picksWorker,warmWorker} from '../shared/runtime-backend.mjs';
 import {createImageAhead} from '../shared/image-ahead.mjs';
 import {createImageFiles} from '../shared/image-files.mjs';
 import {prefetchRuntime} from '../shared/runtime-core.mjs';
@@ -192,7 +192,7 @@ async function readGame(){
  // so the renderer never rebuilds the asset index per draw and in-place edits fail instead of drifting.
  const catalog=createAssetCatalog(assets,{adopt:true});
  manifest=assets;withCatalog(project,assets);
- launch.warmStartup(presentation,prefetchRuntime);
+ launch.warmStartup(presentation,{prefetchRuntime,picksWorker,warmWorker});
  const index=early.index&&await early.index;
  ensureStarting();
  if(index)try{packs=createContentPacks({index,baseURI:document.baseURI,early:early.files,assets:assets.assets,fetchKeepBytes:presentation.fetch_keep_bytes,busy});}
@@ -252,14 +252,14 @@ async function openRuntime({presentation,kind}){
  startupScreen.start('runtime');
  const runtime=await createRuntimeBackend({kind,url:launch.runtimeUrl(),jobPolicy:presentation.job_policy,spatialBackend:presentation.spatial_backend??'cpu',
   requirePhysicalViewport:launch.needsPhysicalViewport(presentation),observationDigest:launch.keepsDigest(),observationKeys:launch.observationKeys(presentation),
-  readDeferredSource:packs?async(source,signal)=>{
+  readDeferredSource:async(source,signal)=>{
    reading++;
-   try{return await fetchContentBytes(source,document.baseURI,packs.fetch,signal);}finally{reading--;}
-  }:undefined,...(profile.profiler?{profiler:profile.profiler}:{})});
+   try{return await fetchContentBytes(source,document.baseURI,packs?.fetch??fetch,signal);}finally{reading--;}
+  },...(profile.profiler?{profiler:profile.profiler}:{})});
  session.open(runtime,createRenderWorld(createPresentationInterpolator({enabled:presentation.interpolation??false,instanceBatches:presentation.interpolate_instances??[]})));
  if(stopped.signal.aborted)runtime.close();
  ensureStarting();startupScreen.complete('runtime');
- Object.assign(metrics,{runtime_ready_ms:sinceBoot(),error_policy:errorPolicy??'strict',simulate_ahead:launch.simulatesAhead(presentation,kind)});
+ Object.assign(metrics,{runtime_ready_ms:sinceBoot(),error_policy:errorPolicy??'strict',simulate_ahead:launch.simulatesAhead(presentation,runtime.kind)});
 }
 async function openSave(project){
  document.title=project.config.name;
@@ -334,14 +334,14 @@ async function openAudio({project},everyFile,firstFrame){
 }
 
 /** Draws until the game is on screen, whole; the frame that shows it also starts its time. */
-async function present({presentation,kind}){
+async function present({presentation}){
  ensureStarting();startupScreen.start('present');
  const first=watchFirstFrame({canvas,screen,completion,checked:launch.isOfficial(presentation)&&launch.isChecked(presentation)});
  const commit=()=>{
   drawStartup();metrics.raster=screen.renderer.metrics().raster;
   ensureStarting();
   if(first.sample().state!=='presented')return false;
-  begin(presentation,kind);
+  begin(presentation);
  };
  try{
   await completeStartupPresentation({draw:drawStartup,waitForAssets:assetsReady,onTheWay:()=>screen.renderer.images?.().loading.length??0,
@@ -351,9 +351,9 @@ async function present({presentation,kind}){
  }finally{first.close();}
 }
 /** The game is on screen: input, clocks and tools start, all in the frame that shows it. */
-function begin(presentation,kind){
+function begin(presentation){
  assertRasterReady(metrics.raster,frames.count);persist(session.snapshot);controls.activate();controls.publish();
- metrics.first_presented_ms=sinceBoot();metrics.backend=kind;
+ metrics.first_presented_ms=sinceBoot();metrics.backend=session.kind;
  metrics.resources=performance.getEntriesByType('resource').map(r=>({path:new URL(r.name).pathname,transfer_bytes:r.transferSize,encoded_bytes:r.encodedBodySize,duration_ms:r.duration}));
  status.playerMetrics=JSON.stringify(metrics);
  console.info('UNONE_PLAYER_READY '+JSON.stringify({...metrics,resources:metrics.resources.length}));

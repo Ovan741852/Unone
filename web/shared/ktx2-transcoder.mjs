@@ -1,6 +1,7 @@
 // The KTX2 Worker and Basis transcoder. An export ships this module, the Worker and vendor/basis/
 // only when an asset is a KTX2 texture; otherwise the player installs no KTX2 support.
 import {KTX2_TRANSCODER_FORMATS,ktx2Error,ktx2SupportedTargets,ktx2TargetFor,ktx2UploadBytes,loadKtx2Image} from './ktx2-images.mjs';
+import {openWorker} from './open-worker.mjs';
 
 // One Worker transcodes every file; it starts with the first KTX2 load and loads the transcoder then.
 export function createKtx2Transcoder({ WorkerClass = globalThis.Worker, workerUrl = new URL('./ktx2-worker.js', import.meta.url),
@@ -9,7 +10,7 @@ export function createKtx2Transcoder({ WorkerClass = globalThis.Worker, workerUr
   function start() {
     if (worker) return worker;
     if (typeof WorkerClass !== 'function') throw ktx2Error('IMAGE_ASSET_KTX2_TRANSCODER', 'this browser has no Worker');
-    worker = new WorkerClass(workerUrl);
+    worker = openWorker(workerUrl, WorkerClass);
     worker.onmessage = ({ data }) => {
       const job = pending.get(data?.id); if (!job) return; pending.delete(data.id);
       if (data.error) job.reject(ktx2Error(data.code ?? 'IMAGE_ASSET_KTX2_TRANSCODER', data.error)); else job.resolve(data);

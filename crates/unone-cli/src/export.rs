@@ -807,6 +807,7 @@ mod tests {
                 "world-field-publication.mjs",
                 "world-tables.mjs",
                 "shader-definitions.mjs",
+                "open-worker.mjs",
                 "entity-poses.mjs",
                 "particle-rows.mjs",
                 "picture-list.mjs",
