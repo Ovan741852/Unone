@@ -58,8 +58,13 @@ impl Sounds {
         decoder(asset, bytes)
     }
 
+    /// For a source the game holds on to: a voice is of this moment too, and only what goes on may begin late.
+    pub(super) fn held(&mut self, asset: &str, once: bool) -> R<Option<Decoder<Cursor<Bytes>>>> {
+        if once { self.now(asset).map(Some) } else { self.soon(asset) }
+    }
+
     /// For music, which is long and can begin a moment later: None while it is read beside the frames.
-    pub(super) fn soon(&mut self, asset: &str) -> R<Option<Decoder<Cursor<Bytes>>>> {
+    fn soon(&mut self, asset: &str) -> R<Option<Decoder<Cursor<Bytes>>>> {
         let path = self.path(asset)?.to_owned();
         let beside = self.beside.get_or_insert_with(|| Beside::new("unone-sounds"));
         if self.read.contains_key(asset) || !beside.available() {
@@ -97,7 +102,9 @@ mod tests {
             ("content/assets.json".into(), assets), ("content/tone.wav".into(), wav)]) };
         let mut sounds = Sounds::declared(Arc::new(package)).unwrap();
         assert_eq!(sounds.count(), 1);
-        while sounds.soon("audio://tone").unwrap().is_none() {
+        assert!(sounds.held("audio://tone", true).unwrap().is_some(), "a voice is heard when it is asked for");
+        sounds.read.clear();
+        while sounds.held("audio://tone", false).unwrap().is_none() {
             std::thread::yield_now();
         }
         assert!(sounds.now("audio://tone").is_ok());

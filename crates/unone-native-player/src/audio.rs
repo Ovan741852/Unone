@@ -305,7 +305,7 @@ impl NativeAudio {
         let Some(sink) = self.sink() else {
             return;
         };
-        match self.sounds.soon(&source.asset) {
+        match self.sounds.held(&source.asset, source.once) {
             Ok(Some(decoder)) => {
                 let decoded: Box<dyn Source<Item = f32> + Send> = if source.once { Box::new(decoder) } else { Box::new(decoder.repeat_infinite()) };
                 let pan = SharedPan::new(source.pan);

@@ -62,7 +62,7 @@ pub fn bring_up_to_date(project: &Path, wanted: &[String]) -> Result<ModulesRepo
         report.present.push(name);
         // The type mode of a script is its first line.
         let (mode, rest) = source.split_once('\n').unwrap_or((source, ""));
-        let text = format!("{}\n{}{rest}", mode.trim_end(), header(name));
+        let text = format!("{}\n{}{rest}", mode.trim_end(), header(name)).replace("\r\n", "\n");
         if write(&path, &text)? {
             report.written.push(name);
         }
@@ -77,10 +77,10 @@ pub fn bring_up_to_date(project: &Path, wanted: &[String]) -> Result<ModulesRepo
     Ok(report)
 }
 
-/// Whether the file said something else before.
+/// Whether the file said something else before. `text` has plain line ends, whoever built this SDK.
 fn write(path: &Path, text: &str) -> Result<bool> {
     // A checkout may have changed the line endings; that alone is no reason to write.
-    if fs::read_to_string(path).is_ok_and(|now| now.replace("\r\n", "\n") == text.replace("\r\n", "\n")) {
+    if fs::read_to_string(path).is_ok_and(|now| now.replace("\r\n", "\n") == text) {
         return Ok(false);
     }
     fs::create_dir_all(path.parent().unwrap_or(Path::new(".")))?;
