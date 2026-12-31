@@ -40,7 +40,9 @@ Portable artwork includes PNG, JPEG, WebP, [KTX2](ktx2-textures.md) and the nati
 presentation attributes at the current surface resolution. Script, animation,
 foreignObject, nested images, stylesheet elements and external references fail
 with an asset/source-specific diagnostic. SVG is limited to 8 MiB and 10000 XML
-nodes; it is not complete browser SVG/CSS.
+nodes; it is not complete browser SVG/CSS. An image leaf paints its SVG once, as large as it is shown, and is
+a picture like the others from then on: moving, stretching or fading it repaints nothing. One that grows is
+shown as it is until it is painted again beside the frames; a game run by a tool has it sharp in every frame.
 Image fit supports contain, cover and stretch. Existing buttons can now paint a
 typed background/border as well as text; image skins and nine-slice still compose
 beside semantic controls. The SDK checks the selected runtime's image capability

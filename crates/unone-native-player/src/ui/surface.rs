@@ -4,7 +4,7 @@
 //! order, one instanced call per run on the same texture.
 use unone_engine::{UiCursor, UiNode, UiTree};
 
-use super::{by_line::by_line, ensure_images_supported, kept_batches::{written_out, Contents}, leaves, letters::Letters, looks::{live_leaves, Live, Look, Tiled}, pictures::{self, Pictures}, pointer::{Canvas, Pointer}, quads::{shape, tile_pipeline, Instance, Sheets, INSTANCE_BYTES}, raster::Rasterizer, tiles::Tiles};
+use super::{by_line::by_line, ensure_images_supported, kept_batches::{written_out, Contents}, leaves, letters::Letters, looks::{live_leaves, Live, Look, Tiled}, pictures::{self, Pictures, Shown}, pointer::{Canvas, Pointer}, quads::{shape, tile_pipeline, Instance, Sheets, INSTANCE_BYTES}, raster::Rasterizer, tiles::Tiles};
 use crate::{Package, R, beside::Allowance};
 
 /// A leaf by its place in the tree, and each quad of it with what it samples (nothing for a coloured box).
@@ -121,14 +121,18 @@ impl Surface {
         self.upload_bytes
     }
     /// Leaves the GPU draws from their pictures or as a coloured box need no tile: what draws them, and the pictures.
-    fn drawn_whole<'a>(&self, live: &[Live<'a>], size: [u32; 2]) -> R<(Vec<Drawn>, Vec<&'a str>)> {
-        let mut wanted = Vec::new();
+    fn drawn_whole<'a>(&self, live: &[Live<'a>], size: [u32; 2]) -> R<(Vec<Drawn>, Shown<'a>)> {
+        let mut wanted = Shown::new();
         let mut drawn = Vec::new();
         for item in live {
             if let Some(names) = pictures::assets(self.raster.catalog(), item.node) {
-                wanted.extend(names);
+                for name in names { wanted.entry(name).or_default(); }
                 let quads = pictures::instances(self.raster.catalog(), item.index, item.node, size)?;
-                drawn.push((item.index, quads.into_iter().map(|(asset, quad)| (Some(Source::Picture(asset)), quad)).collect()));
+                for quad in &quads {
+                    let Some(most) = wanted.get_mut(quad.asset.as_str()) else { continue };
+                    *most = [0, 1].map(|axis| most[axis].max(quad.shown[axis]));
+                }
+                drawn.push((item.index, quads.into_iter().map(|quad| (Some(Source::Picture(quad.asset)), quad.instance)).collect()));
             } else if let Some(shape) = shape(item.index, item.node, size) {
                 drawn.push((item.index, vec![(None, shape)]));
             }
@@ -157,7 +161,7 @@ impl Surface {
         let limit = 8192.min(device.limits().max_texture_dimension_2d);
         let size = [width.clamp(1, limit), height.clamp(1, limit)];
         for id in self.raster.arrived(package)? { self.show_again(&id); }
-        if self.waiting.is_none() && self.page.as_ref().is_some_and(|page| page.is(tree, contents, size)) {
+        if self.waiting.is_none() && self.pictures.settled() && self.page.as_ref().is_some_and(|page| page.is(tree, contents, size)) {
             return Ok(());
         }
         let start = std::time::Instant::now();
@@ -371,6 +375,30 @@ mod tests {
             surface.prepare(&device, &queue, Some(&tree([0., 1., 0., 1.], 12)), &Contents::new(), 1000, 500, &package).unwrap();
             assert!(surface.upload_bytes() < 100_000, "only the label and the mover raster again, not the whole atlas: {}", surface.upload_bytes());
             assert_eq!(surface.tiles.wasted(), 2000);
+        });
+    }
+
+    #[test]
+    #[ignore = "requires a native GPU; run explicitly on a verified host"]
+    fn gpu_a_drawing_that_grows_keeps_no_page_waiting_and_is_sharp_once_it_stands() {
+        pollster::block_on(async {
+            let (device, queue, package, mut surface) = super::super::pictures::tests::beam().await;
+            surface.whole_at_once(false);
+            let page = |width: f64| unone_engine::UiTree::from_json(serde_json::json!({"kind":"screen","id":"s","node":"s","children":[
+                {"kind":"image","id":"b","asset":"texture://beam","fit":"stretch","rect":{"x":0,"y":0,"width":width,"height":100}}]})).unwrap();
+            let mut prepare = |width: f64| {
+                surface.prepare(&device, &queue, Some(&page(width)), &Contents::new(), 1600, 800, &package).unwrap();
+                (surface.shows() && surface.waiting.is_none(), surface.pictures.group("texture://beam").cloned(), surface.pictures.settled())
+            };
+            let begun = std::time::Instant::now();
+            while !prepare(20.).0 { assert!(begun.elapsed().as_secs() < 30, "it never came"); std::thread::yield_now(); }
+            let first = prepare(20.).1;
+            for width in [21., 24., 28., 36., 48.] { assert!(prepare(width).0, "shown as it is while it is painted again"); }
+            let begun = std::time::Instant::now();
+            while !prepare(48.).2 { assert!(begun.elapsed().as_secs() < 30, "it stayed coarse"); std::thread::yield_now(); }
+            let (_, sharp, _) = prepare(48.);
+            assert!(first != sharp);
+            for width in [30., 5., 47.] { assert!(prepare(width) == (true, sharp.clone(), true), "a smaller one is there already"); }
         });
     }
 }

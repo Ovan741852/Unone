@@ -4,7 +4,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use base64::Engine;
 
-use super::{fonts::Fonts, svg::parse_static_svg};
+use super::{drawings::Drawing, fonts::Fonts, svg::parse_static_svg};
 use crate::{Package, R, beside::{Beside, Job}, ktx2, package::{PackageFile, is_arriving}, recovery::{LeftOut, PictureErrors}};
 
 /// A picture whose header was read, and its size in pixels.
@@ -12,6 +12,8 @@ struct Held {
     file: PackageFile,
     mime: &'static str,
     size: (f64, f64),
+    /// What a vector picture draws; None for one made of pixels.
+    tree: Option<Arc<resvg::usvg::Tree>>,
 }
 
 const SVG: &str = "image/svg+xml";
@@ -105,7 +107,7 @@ impl Catalog {
         let Some((mime, (width, height))) = picture_info(bytes) else { return false };
         if width.max(height) > HOST_IMAGE_MAX_SIDE { return false; }
         let file = PackageFile::Here(Arc::new(bytes.to_vec()));
-        self.held.insert(id.into(), Held { file, mime, size: (f64::from(width), f64::from(height)) });
+        self.held.insert(id.into(), Held { file, mime, size: (f64::from(width), f64::from(height)), tree: None });
         true
     }
 
@@ -116,7 +118,7 @@ impl Catalog {
             Seen::Text(bytes) if source.to_ascii_lowercase().ends_with(".svg") => {
                 let tree = parse_static_svg(&bytes, fonts.options(), "UI_SVG").map_err(|e| format!("{e}; asset={id}; source={source}"))?;
                 let size = (f64::from(tree.size().width()), f64::from(tree.size().height()));
-                Held { file: PackageFile::Here(Arc::new(bytes)), mime: SVG, size }
+                Held { file: PackageFile::Here(Arc::new(bytes)), mime: SVG, size, tree: Some(Arc::new(tree)) }
             }
             Seen::Text(_) | Seen::Nothing => return Ok(()),
         };
@@ -187,8 +189,13 @@ impl Catalog {
         self.held.get(asset).map(|held| &held.file)
     }
 
-    pub(super) fn is_svg(&self, asset: &str) -> bool {
-        self.held.get(asset).is_some_and(|held| held.mime == SVG)
+    pub(super) fn is_drawing(&self, asset: &str) -> bool {
+        self.held.get(asset).is_some_and(|held| held.tree.is_some())
+    }
+
+    /// A vector picture to be painted `shown` pixels large, and no side longer than `most`.
+    pub(super) fn drawing(&self, asset: &str, shown: [f64; 2], most: u32) -> Option<Drawing> {
+        Some(Drawing::new(self.held.get(asset)?.tree.clone()?, shown, most))
     }
 
     /// The size in pixels of a picture that is here.
@@ -254,7 +261,7 @@ fn look(file: PackageFile, id: &str) -> R<Seen> {
     } else {
         return Ok(Seen::Text(bytes));
     };
-    Ok(Seen::Picture(Held { file, mime, size: (f64::from(width), f64::from(height)) }))
+    Ok(Seen::Picture(Held { file, mime, size: (f64::from(width), f64::from(height)), tree: None }))
 }
 
 #[cfg(test)]

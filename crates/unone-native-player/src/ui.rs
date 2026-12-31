@@ -1,6 +1,7 @@
 //! Host-owned UI raster surface and input routing; no game-specific actions.
 mod by_line;
 mod catalog;
+mod drawings;
 mod fonts;
 mod input;
 mod kept_batches;

@@ -87,12 +87,12 @@ impl Pointer {
                 false => Err(format!("UI_IMAGE_UNAVAILABLE: {asset}; a cursor needs a declared PNG, JPEG, WebP or KTX2 picture")),
             };
         };
-        if catalog.is_svg(asset) {
+        if catalog.is_drawing(asset) {
             return Err(format!("UI_IMAGE_UNAVAILABLE: {asset} is an SVG; a cursor needs a PNG, JPEG, WebP or KTX2 picture"));
         }
         let instance = instance(cursor, [width, height], at, canvas.size)?;
         // It is small, and there is nothing else to show meanwhile: it is made in the frame that brings it.
-        self.pictures_mut(*filter).load(canvas.gpu, canvas.layout, catalog, &[asset], &mut Allowance::endless())?;
+        self.pictures_mut(*filter).load(canvas.gpu, canvas.layout, catalog, &[(asset.as_str(), [width, height])].into(), &mut Allowance::endless())?;
         canvas.gpu.1.write_buffer(&self.instance, 0, bytemuck::bytes_of(&instance));
         Ok(Shown::Picture(asset.clone(), *filter))
     }
@@ -141,7 +141,7 @@ fn instance(cursor: &UiCursor, image @ [iw, ih]: [f64; 2], at: [f64; 2], surface
     let [x, y] = [at[0].round() + offset_x * unit, at[1].round() + offset_y * unit];
     let dest = [x - hx * cos + hy * sin, y - hx * sin - hy * cos, w * cos, h * cos];
     let source = [part.x, part.y, part.width, part.height];
-    let (shown, limits) = window(image, [w.abs(), h.abs()], source, source);
+    let (shown, limits) = window(image, [w.abs(), h.abs()], source, source, 1.);
     let everywhere = [0., 0., f64::from(surface[0]), f64::from(surface[1])];
     Ok(Instance::picture(surface, dest, [w * sin, -h * sin], shown, limits, everywhere, 0., 1., [1.; 3]))
 }
