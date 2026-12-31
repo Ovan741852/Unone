@@ -14,7 +14,7 @@ const RUNNING: Duration = Duration::from_millis(500);
 /// model may be missing.
 pub(crate) fn prepare<F>(read: F, mut settings: Settings, store: save::Store, startup: Option<Vec<String>>) -> R<()>
 where
-    F: FnMut(&str) -> R<Vec<u8>> + 'static,
+    F: FnMut(&str) -> R<Vec<u8>> + Send + 'static,
 {
     let package = PackageLoader::open_with_startup(read, startup)?;
     let turn = Turn::begin(package.digest());

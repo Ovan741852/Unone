@@ -232,8 +232,8 @@ mod tests {
 
     #[test]
     fn a_picture_still_being_downloaded_leaves_its_place_empty() {
-        let card = std::rc::Rc::new(std::cell::RefCell::new(None::<Vec<u8>>));
-        let disk = std::rc::Rc::clone(&card);
+        let card = std::sync::Arc::new(std::sync::Mutex::new(None::<Vec<u8>>));
+        let disk = std::sync::Arc::clone(&card);
         let mut package = Package { on_demand: None, digest: String::new(), files: BTreeMap::from([
             ("content/assets.json".into(), br#"{"assets":[{"kind":"texture2d","id":"asset://card","source":"card.png"}]}"#.to_vec()),
             ("content/presentation.json".into(), b"{}".to_vec())]) };
@@ -241,7 +241,7 @@ mod tests {
         image::RgbaImage::from_pixel(8, 8, image::Rgba([255, 0, 0, 255]))
             .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
         package.on_demand = Some(crate::package::OnDemandFiles::one("content/card.png", &png, move |_| {
-            disk.borrow().clone().ok_or_else(|| crate::package::ARRIVING.into())
+            disk.lock().unwrap().clone().ok_or_else(|| crate::package::ARRIVING.into())
         }));
         let mut raster = Rasterizer::new(&package).unwrap();
         raster.ensure_image(&package, "asset://card").unwrap();
@@ -249,7 +249,7 @@ mod tests {
             {"kind":"image","id":"card","asset":"asset://card","fit":"stretch","rect":{"x":0,"y":0,"width":100,"height":100}}]})).unwrap();
         assert!(raster.rasterize_tree(&tree, 4, 4).unwrap().iter().all(|&byte| byte == 0));
         assert!(raster.arrived(&package).unwrap().is_empty());
-        *card.borrow_mut() = Some(png);
+        *card.lock().unwrap() = Some(png);
         assert_eq!(raster.arrived(&package).unwrap(), ["asset://card"]);
         assert!(raster.catalog().coming_files().is_empty() && raster.catalog().coming.is_empty() && raster.rasterize_tree(&tree, 4, 4).unwrap().chunks(4).all(|p| p == [255, 0, 0, 255]));
     }

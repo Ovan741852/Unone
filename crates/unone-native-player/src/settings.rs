@@ -6,9 +6,9 @@ use serde::Deserialize;
 use serde_json::Value;
 use unone_engine::WindowsGpuMemory;
 
-use crate::R;
+use crate::{R, lanes::Mode};
 
-#[derive(Default, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct Settings {
     pub(crate) spatial_backend: Option<String>,
@@ -35,6 +35,8 @@ pub(crate) struct Settings {
     /// `--pixel-ratio`: physical pixels of a point there; 1 unless said.
     pub(crate) pixel_ratio: Option<f64>,
     pub(crate) disable_lod: bool,
+    /// `--rules auto|beside|inline`: whether a tick runs beside the drawing.
+    pub(crate) rules: Mode,
     pub(crate) measure_seconds: f64,
     /// `--error-policy package|strict`; see `recovery::resolve` for the default.
     pub(crate) error_policy: Option<String>,
@@ -57,6 +59,7 @@ impl Settings {
                 self.pixel_ratio = Some(ratio);
             }
             "--error-policy" => self.error_policy = Some(v.to_owned()),
+            "--rules" => self.rules = Mode::parse(v).ok_or("INVALID_RULES: use auto, beside or inline")?,
             "--save" => self.save = Some(PathBuf::from(v)),
             "--input-sequence" => self.input_sequence = Some(PathBuf::from(v)),
             "--width" | "--height" => {
@@ -172,7 +175,7 @@ pub(crate) fn windows_gpu_memory(presentation: &Value) -> R<WindowsGpuMemory> {
 const WITH_VALUE: &[&str] = &[
     "--seconds", "--capture-dir", "--root", "--frames", "--warmup", "--seed", "--report", "--prewarm-ticks",
     "--width", "--height", "--input-sequence", "--spatial-backend", "--save", "--error-policy",
-    "--pixel-ratio", "--capture-frame",
+    "--pixel-ratio", "--capture-frame", "--rules",
 ];
 
 /// Parse the desktop command line. `root` is the package directory unless

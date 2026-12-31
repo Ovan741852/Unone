@@ -1,9 +1,8 @@
 //! Reading a package: its manifest, the content files verified against it,
 //! and the files read on first use.
 use std::{
-    cell::{OnceCell, RefCell},
     collections::{BTreeMap, BTreeSet},
-    rc::Rc,
+    sync::{Arc, Mutex, OnceLock},
     time::{Duration, Instant},
 };
 
@@ -22,22 +21,22 @@ pub struct Package {
     /// mode everything but the core files), read and verified on first `get`.
     pub(crate) on_demand: Option<OnDemandFiles>,
 }
-pub(crate) type DataReader = Box<dyn FnMut(&str) -> R<Vec<u8>>>;
+pub(crate) type DataReader = Box<dyn FnMut(&str) -> R<Vec<u8>> + Send>;
 /// A loaded package and the reader for its on-demand data assets.
 pub(crate) struct LoadedPackage(pub(crate) Package, pub(crate) Option<DataReader>);
 
 pub(crate) struct OnDemandFiles {
-    entries: BTreeMap<String, (Value, Value, OnceCell<Vec<u8>>)>,
+    entries: BTreeMap<String, (Value, Value, OnceLock<Vec<u8>>)>,
     read: DataReaderCell,
 }
-type DataReaderCell = Rc<RefCell<DataReader>>;
+type DataReaderCell = Arc<Mutex<DataReader>>;
 
 #[cfg(test)]
 impl OnDemandFiles {
     /// One file, read by `read`.
-    pub(crate) fn one(path: &str, bytes: &[u8], read: impl FnMut(&str) -> R<Vec<u8>> + 'static) -> Self {
-        let entry = (Value::from(bytes.len()), Value::from(hash(bytes)), OnceCell::new());
-        Self { entries: BTreeMap::from([(path.to_owned(), entry)]), read: Rc::new(RefCell::new(Box::new(read))) }
+    pub(crate) fn one(path: &str, bytes: &[u8], read: impl FnMut(&str) -> R<Vec<u8>> + Send + 'static) -> Self {
+        let entry = (Value::from(bytes.len()), Value::from(hash(bytes)), OnceLock::new());
+        Self { entries: BTreeMap::from([(path.to_owned(), entry)]), read: Arc::new(Mutex::new(Box::new(read))) }
     }
 }
 
@@ -223,7 +222,7 @@ impl<F: FnMut(&str) -> R<Vec<u8>>> PackageLoader<F> {
     }
     pub(crate) fn finish(mut self) -> R<LoadedPackage>
     where
-        F: 'static,
+        F: Send + 'static,
     {
         while !self.advance(Duration::MAX)? {}
         presentation_raster::validate(
@@ -232,20 +231,20 @@ impl<F: FnMut(&str) -> R<Vec<u8>>> PackageLoader<F> {
                 .map(Vec::as_slice),
         )?;
         let deferred = self.deferred;
-        let read: DataReaderCell = Rc::new(RefCell::new(Box::new(self.read)));
+        let read: DataReaderCell = Arc::new(Mutex::new(Box::new(self.read)));
         let on_demand = (self.startup.is_some() || !self.media.is_empty()).then(|| OnDemandFiles {
             entries: self.entries.into_iter().chain(self.media)
                 .filter(|(path, _, _)| !self.files.contains_key(path))
-                .map(|(path, size, sha)| (path, (size, sha, OnceCell::new())))
+                .map(|(path, size, sha)| (path, (size, sha, OnceLock::new())))
                 .collect(),
-            read: Rc::clone(&read),
+            read: Arc::clone(&read),
         });
         let lazy: DataReader = Box::new(move |source| {
             let path = format!("content/{source}");
             let (size, sha) = deferred
                 .get(&path)
                 .ok_or_else(|| format!("NATIVE_FILE_MISSING: {path}"))?;
-            let bytes = (read.borrow_mut())(&path)?;
+            let bytes = (read.lock().unwrap())(&path)?;
             if *sha != hash(&bytes) || *size != bytes.len() as u64 {
                 return Err(format!("NATIVE_HASH_MISMATCH: {path}"));
             }
@@ -272,13 +271,13 @@ pub(crate) fn is_arriving(error: &str) -> bool {
 const ARRIVING_MARK: &str = "arriving";
 /// Reads a file of the package in `base`. One that is not there yet answers `ARRIVING` and is noted in `wanted`.
 #[cfg(any(embedded, test))]
-pub(crate) fn read_installed(base: &std::path::Path, path: &str, wanted: &std::cell::RefCell<std::collections::BTreeSet<String>>) -> R<Vec<u8>> {
+pub(crate) fn read_installed(base: &std::path::Path, path: &str, wanted: &Mutex<std::collections::BTreeSet<String>>) -> R<Vec<u8>> {
     // Looked at first: the app removes the mark after the last file, so without it every file is there.
     let arriving = base.join(ARRIVING_MARK).exists();
     let file = match base.join(path).canonicalize() {
         Ok(file) => file,
         Err(_) if arriving => {
-            wanted.borrow_mut().insert(path.to_owned());
+            wanted.lock().unwrap().insert(path.to_owned());
             return Err(format!("{}: {path}", ARRIVING));
         }
         Err(e) => return Err(format!("EMBED_ASSET_MISSING: {path} ({e})")),
@@ -291,7 +290,7 @@ pub(crate) fn read_installed(base: &std::path::Path, path: &str, wanted: &std::c
 /// The engine APIs a game's scripts name, written by the export.
 const ENGINE_API_PATH: &str = "content/engine-api.json";
 impl Package {
-    pub(crate) fn load(read: impl FnMut(&str) -> R<Vec<u8>> + 'static) -> R<LoadedPackage> {
+    pub(crate) fn load(read: impl FnMut(&str) -> R<Vec<u8>> + Send + 'static) -> R<LoadedPackage> {
         PackageLoader::open(read)?.finish()
     }
     pub(crate) fn get(&self, path: &str) -> R<&[u8]> {
@@ -299,7 +298,7 @@ impl Package {
         let on_demand = self.on_demand.as_ref().ok_or_else(|| format!("NATIVE_FILE_MISSING: {path}"))?;
         let (size, sha, cell) = on_demand.entries.get(path).ok_or_else(|| format!("NATIVE_FILE_MISSING: {path}"))?;
         if let Some(bytes) = cell.get() { return Ok(bytes); }
-        let bytes = (on_demand.read.borrow_mut())(path)?;
+        let bytes = (on_demand.read.lock().unwrap())(path)?;
         if *sha != hash(&bytes) || *size != bytes.len() as u64 {
             return Err(format!("NATIVE_HASH_MISMATCH: {path}"));
         }
@@ -413,7 +412,7 @@ fn protect(value: &Value, paths: &mut BTreeSet<String>) {
 
 #[cfg(test)]
 mod tests {
-    use std::{cell::RefCell, rc::Rc};
+    use std::sync::{Arc, Mutex};
 
     use serde_json::json;
 
@@ -434,17 +433,17 @@ mod tests {
         ].into_iter().map(|(path, text)| (path.to_owned(), text.into_bytes())).collect();
         let listed: Vec<_> = files.iter().map(|(path, bytes)| json!({"path":path,"bytes":bytes.len(),"sha256":hash(bytes)})).collect();
         let manifest = json!({"files":listed}).to_string().into_bytes();
-        let reads = Rc::new(RefCell::new(Vec::<String>::new()));
-        let log = Rc::clone(&reads);
+        let reads = Arc::new(Mutex::new(Vec::<String>::new()));
+        let log = Arc::clone(&reads);
         let LoadedPackage(package, _) = PackageLoader::open(move |path: &str| {
-            log.borrow_mut().push(path.to_owned());
+            log.lock().unwrap().push(path.to_owned());
             if path == "export.json" { Ok(manifest.clone()) } else { files.get(path).cloned().ok_or_else(|| "unexpected read".into()) }
         }).unwrap().finish().unwrap();
-        assert!(!reads.borrow().iter().any(|path| path.contains("tree") || path.contains("bell")), "{:?}", reads.borrow());
+        assert!(!reads.lock().unwrap().iter().any(|path| path.contains("tree") || path.contains("bell")), "{:?}", reads.lock().unwrap());
         assert!(package.files.contains_key("content/logo.png") && package.files.contains_key("content/hut.json"));
         assert_eq!(package.get("content/bell.mp3").unwrap(), b"bell");
         assert_eq!(package.get("content/bell.mp3").unwrap(), b"bell");
-        assert_eq!(reads.borrow().iter().filter(|path| path.contains("bell")).count(), 1);
+        assert_eq!(reads.lock().unwrap().iter().filter(|path| path.contains("bell")).count(), 1);
     }
 
     #[test]
@@ -453,7 +452,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(folder.join("content")).unwrap();
         let base = folder.canonicalize().unwrap();
-        let (tree, wanted) = (b"tree".to_vec(), Rc::new(RefCell::new(Default::default())));
+        let (tree, wanted) = (b"tree".to_vec(), Arc::new(Mutex::new(Default::default())));
         let assets = json!({"assets":[{"id":"tree","kind":"texture2d","source":"tree.png"}]}).to_string().into_bytes();
         let mut listed = vec![json!({"path":"content/tree.png","bytes":tree.len(),"sha256":hash(&tree)})];
         for (path, bytes) in [("content/project.json", b"{}".to_vec()), ("content/presentation.json", b"{}".to_vec()), ("content/assets.json", assets)] {
@@ -462,10 +461,10 @@ mod tests {
         }
         std::fs::write(base.join("export.json"), json!({"files":listed}).to_string()).unwrap();
         std::fs::write(base.join(ARRIVING_MARK), b"").unwrap();
-        let (place, asked) = (base.clone(), Rc::clone(&wanted));
+        let (place, asked) = (base.clone(), Arc::clone(&wanted));
         let LoadedPackage(package, _) = PackageLoader::open(move |path: &str| read_installed(&place, path, &asked)).unwrap().finish().unwrap();
-        assert!(wanted.borrow().is_empty(), "nothing the start reads is missing");
-        assert!(package.arriving("content/tree.png") && wanted.borrow().contains("content/tree.png"));
+        assert!(wanted.lock().unwrap().is_empty(), "nothing the start reads is missing");
+        assert!(package.arriving("content/tree.png") && wanted.lock().unwrap().contains("content/tree.png"));
         assert!(!package.arriving("content/assets.json"));
         std::fs::write(base.join("content/tree.png"), &tree).unwrap();
         assert!(!package.arriving("content/tree.png"));
@@ -501,10 +500,10 @@ mod tests {
             {"path":"content/assets/menu.png","bytes":menu.len(),"sha256":hash(&menu)},
             {"path":"content/assets/level.png","bytes":level.len(),"sha256":hash(&level)}
         ]}).to_string().into_bytes();
-        let reads = Rc::new(RefCell::new(Vec::<String>::new()));
-        let log = Rc::clone(&reads);
+        let reads = Arc::new(Mutex::new(Vec::<String>::new()));
+        let log = Arc::clone(&reads);
         let read = move |path: &str| {
-            log.borrow_mut().push(path.to_owned());
+            log.lock().unwrap().push(path.to_owned());
             Ok(match path {
                 "export.json" => manifest.clone(),
                 "content/project.json" => project.clone(),
@@ -516,7 +515,7 @@ mod tests {
         let LoadedPackage(package, _) = PackageLoader::open_with_startup(
             read, Some(vec!["content/assets/menu.png".into()])
         ).unwrap().finish().unwrap();
-        assert_eq!(reads.borrow().as_slice(), ["export.json", "content/project.json", "content/assets/menu.png"]);
+        assert_eq!(reads.lock().unwrap().as_slice(), ["export.json", "content/project.json", "content/assets/menu.png"]);
         assert_eq!(package.get("content/assets/menu.png").unwrap(), b"menu");
         assert!(package.get("content/assets/level.png").unwrap_err().starts_with("NATIVE_HASH_MISMATCH"));
     }

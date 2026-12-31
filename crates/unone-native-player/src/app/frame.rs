@@ -41,16 +41,30 @@ impl App {
         let steps = self.pace.steps(elapsed, self.ticking());
         let measured = self.telemetry.begin(self.game.snapshot().frame);
         let ticking = Instant::now();
-        self.run_ticks(steps, measured)?;
+        let ran = self.run_ticks(steps, measured)?;
         let ticked = Instant::now();
+        if steps > 0 && !self.game.snapshot().application.quit_requested && self.lanes.go_beside() {
+            self.begin_tick(true)?;
+        } else if !self.game.is_ticking() {
+            self.sync_pictures()?;
+        }
+        let loaded = Instant::now();
         self.audio.sync(self.game.snapshot());
         let sounded = Instant::now();
         self.unsupported.note(self.game.snapshot());
-        self.sync_pictures()?;
-        let loaded = Instant::now();
         let drawn = self.present(elapsed, measured)?;
-        self.note_slow_frame(steps, [ticking, ticked, sounded, loaded]);
+        let waited = self.waited();
+        if steps > 0 {
+            self.lanes.worked(ran, ticked.elapsed().saturating_sub(waited));
+        }
+        self.note_slow_frame(steps, waited, [ticking, ticked, loaded, sounded]);
         Ok(drawn)
+    }
+
+    /// How long the last drawing waited for the display, which is not work.
+    fn waited(&self) -> Duration {
+        let phases = self.display.iter().flat_map(|display| display.renderer.cpu_phases());
+        Duration::from_secs_f64(phases.filter(|(name, _)| *name == "acquire").map(|(_, ms)| ms / 1000.).sum())
     }
 
     /// The UIKit safe rectangle can change while the drawable keeps the same size.
@@ -78,23 +92,25 @@ impl App {
         }
     }
 
-    /// Advance `steps` ticks, stopping early once the game asks to quit.
-    fn run_ticks(&mut self, steps: usize, measured: bool) -> R<()> {
+    /// Advances `steps` ticks, stopping early once the game asks to quit, and says how long they ran. The first of them
+    /// may have run beside the last drawing.
+    fn run_ticks(&mut self, steps: usize, measured: bool) -> R<Duration> {
+        let mut ran = Duration::ZERO;
         for step in 0..steps {
-            let ticking = Instant::now();
-            // Only the last tick of a frame is seen: the game may leave out the drawing of those before it.
-            unone_engine::set_host_presenting(step + 1 == steps);
-            let advanced = self.advance_tick();
-            unone_engine::set_host_presenting(true);
-            advanced?;
+            if !self.game.is_ticking() {
+                // Only the last tick of a frame is seen: the game may leave out the drawing of those before it.
+                self.begin_tick(step + 1 == steps)?;
+            }
+            let took = self.settle()?.unwrap_or_default();
+            ran += took;
             if measured {
-                self.telemetry.ticked(ticking.elapsed());
+                self.telemetry.ticked(took);
             }
             if self.game.snapshot().application.quit_requested {
                 break;
             }
         }
-        Ok(())
+        Ok(ran)
     }
 
     /// Draws the game and, when that reaches the screen, counts, captures and measures the frame.
@@ -114,21 +130,18 @@ impl App {
     }
 
     /// With UNONE_SLOW_FRAME_MS set, say where a frame that worked longer spent its time.
-    /// Waiting for the display (acquire) is not work.
-    fn note_slow_frame(&self, steps: usize, [ticking, ticked, sounded, loaded]: [Instant; 4]) {
+    fn note_slow_frame(&self, steps: usize, waited: Duration, [ticking, ticked, loaded, sounded]: [Instant; 4]) {
         static LIMIT: LazyLock<Option<f64>> = LazyLock::new(|| std::env::var("UNONE_SLOW_FRAME_MS").ok()?.parse().ok());
         let ms = |from: Instant, to: Instant| (to - from).as_secs_f64() * 1000.;
         let Some(limit) = *LIMIT else { return };
         let now = Instant::now();
-        let phases: Vec<_> = self.display.iter().flat_map(|display| display.renderer.cpu_phases()).collect();
-        let waited: f64 = phases.iter().filter(|(name, _)| *name == "acquire").map(|(_, ms)| ms).sum();
-        let work = ms(ticking, now) - waited;
+        let work = ms(ticking, now) - waited.as_secs_f64() * 1000.;
         if work < limit {
             return;
         }
-        let phases: Vec<String> = phases.iter()
+        let phases: Vec<String> = self.display.iter().flat_map(|display| display.renderer.cpu_phases())
             .filter(|(_, ms)| *ms >= 0.5).map(|(name, ms)| format!("{name}={ms:.1}")).collect();
         println!("UNONE_SLOW_FRAME frame={} work={work:.1} ticks={steps} tick={:.1} audio={:.1} textures={:.1} draw={:.1} [{}]",
-            self.game.snapshot().frame, ms(ticking, ticked), ms(ticked, sounded), ms(sounded, loaded), ms(loaded, now), phases.join(" "));
+            self.game.snapshot().frame, ms(ticking, ticked), ms(loaded, sounded), ms(ticked, loaded), ms(sounded, now), phases.join(" "));
     }
 }

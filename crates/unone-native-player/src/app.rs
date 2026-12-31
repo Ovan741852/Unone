@@ -2,7 +2,7 @@
 //! and sound that show it. The parts own their state; this puts them together:
 //! starting, one tick, stopping on failure. `events` reacts to the host,
 //! `frame` draws one display frame and `report` says how a run went.
-use std::{path::PathBuf, rc::Rc, time::Instant};
+use std::{path::PathBuf, sync::Arc, time::{Duration, Instant}};
 
 use unone_engine::WindowsGpuMemory;
 
@@ -12,6 +12,7 @@ use crate::{
     controls::{Controls, Sight},
     game::{Game, read_presentation},
     host::{HostLoop, SharedWindow},
+    lanes::Lanes,
     pace::Pace,
     package::{LoadedPackage, Package},
     physical, recovery,
@@ -37,6 +38,7 @@ pub(crate) struct App {
     game: Game,
     controls: Controls,
     pace: Pace,
+    lanes: Lanes,
     audio: audio::NativeAudio,
     /// None in a headless run and while the app is in the background.
     display: Option<Display>,
@@ -89,7 +91,8 @@ impl App {
             gpu_memory,
             controls,
             pace: Default::default(),
-            audio: audio::NativeAudio::new(Rc::clone(game.package())),
+            lanes: Lanes::new(settings.rules, tool_run(&settings)),
+            audio: audio::NativeAudio::new(Arc::clone(game.package())),
             game,
             display: None,
             telemetry: Telemetry::new(boot, settings.warmup),
@@ -112,6 +115,8 @@ impl App {
         if self.settings.gpu_times {
             renderer.time_frames();
         }
+        // A tick that ran while the app went to the background.
+        self.game.settle(None)?;
         let display = self.display.insert(Display { renderer, window });
         let view = display.view();
         self.game.set_viewport(view.width, view.height)?;
@@ -123,12 +128,24 @@ impl App {
     }
 
     pub(crate) fn advance_tick(&mut self) -> R<()> {
+        self.begin_tick(true)?;
+        self.settle().map(drop)
+    }
+
+    /// Begins a tick with the input of now; `presenting` unless another follows before anything is drawn.
+    fn begin_tick(&mut self, presenting: bool) -> R<()> {
         self.sync_pictures()?;
         let input = match self.game.recorded_input() {
             Some(input) => input,
             None => self.controls.frame(sight(&self.game, &self.display))?,
         };
-        self.game.tick(input, self.display.as_mut().map(|display| &mut display.renderer))
+        self.game.begin(input, presenting, self.display.as_mut().map(|display| &mut display.renderer));
+        Ok(())
+    }
+
+    /// Takes over the tick under way, if there is one, and says how long it ran.
+    fn settle(&mut self) -> R<Option<Duration>> {
+        self.game.settle(self.display.as_mut().map(|display| &mut display.renderer))
     }
 
     fn sync_pictures(&mut self) -> R<()> {

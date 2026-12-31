@@ -8,7 +8,6 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     io::Cursor,
     num::NonZero,
-    rc::Rc,
     sync::{
         Arc,
         atomic::{AtomicU32, Ordering},
@@ -94,7 +93,7 @@ pub struct NativeAudio {
     opening: Cell<Option<JoinHandle<Result<MixerDeviceSink, String>>>>,
     assets: BTreeMap<String, Vec<u8>>,
     bundled_assets: BTreeMap<String, String>,
-    package: Option<Rc<Package>>,
+    package: Option<Arc<Package>>,
     declared_levels: BTreeMap<String, f32>,
     loops: BTreeMap<String, Player>,
     pans: BTreeMap<String, SharedPan>,
@@ -197,13 +196,13 @@ mod tests {
 }
 
 impl NativeAudio {
-    pub fn new(package: Rc<Package>) -> Self {
+    pub fn new(package: Arc<Package>) -> Self {
         let mut audio = Self {
             output: OnceCell::new(),
             opening: Cell::new(None),
             assets: BTreeMap::new(),
             bundled_assets: BTreeMap::new(),
-            package: package.on_demand.is_some().then(|| Rc::clone(&package)),
+            package: package.on_demand.is_some().then(|| Arc::clone(&package)),
             declared_levels: BTreeMap::new(),
             loops: BTreeMap::new(),
             pans: BTreeMap::new(),

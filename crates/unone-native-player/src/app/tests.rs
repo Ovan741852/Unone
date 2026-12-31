@@ -1,4 +1,4 @@
-use std::{cell::Cell, rc::Rc, time::Instant};
+use std::{sync::{Arc, atomic::{AtomicUsize, Ordering::Relaxed}}, time::Instant};
 
 use serde_json::json;
 
@@ -29,23 +29,23 @@ fn deferred_native_package_reads_and_verifies_each_requested_payload() {
             {"path":"content/project.json","bytes":project.len(),"sha256":hash(&project)},
             {"path":"content/x.bin","bytes":3,"sha256":hash(b"abc")}
         ]}).to_string().into_bytes();
-        let reads = Rc::new(Cell::new(0));
-        let seen = Rc::clone(&reads);
+        let reads = Arc::new(AtomicUsize::new(0));
+        let seen = Arc::clone(&reads);
         let package = Package::load(move |path| match path {
             "export.json" => Ok(manifest.clone()),
             "content/project.json" => Ok(project.clone()),
             "content/x.bin" => {
-                seen.set(seen.get() + 1);
+                seen.fetch_add(1, Relaxed);
                 if payload == b"..." { Err(format!("{}: x.bin", crate::package::ARRIVING)) } else { Ok(payload.to_vec()) }
             },
             _ => Err(path.into()),
         }).unwrap();
         let settings = Settings { headless: true, ..Default::default() };
         let mut app = App::new(package, settings, None, Instant::now(), save::Store::desktop()).unwrap();
-        assert_eq!(reads.get(), usize::from(shared));
+        assert_eq!(reads.load(Relaxed), usize::from(shared));
         app.advance_tick().unwrap();
         assert_eq!(app.snapshot().observations["state"], state);
-        assert_eq!(reads.get(), 1);
+        assert_eq!(reads.load(Relaxed), 1);
         if state == "ready" {
             assert_eq!(app.snapshot().observations["value"], "abc");
         }

@@ -53,7 +53,7 @@ fn redraw_if_skipped(shown: Shown, recreate: impl FnOnce() -> R<()>, redraw: imp
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Stage { Content, Game, Renderer, Present, Running, Failed }
 
-type Reader = Box<dyn FnMut(&str) -> R<Vec<u8>>>;
+type Reader = Box<dyn FnMut(&str) -> R<Vec<u8>> + Send>;
 
 /// Interactive play's event loop handler until the game draws its first frame;
 /// then it hands every event to the game's App.

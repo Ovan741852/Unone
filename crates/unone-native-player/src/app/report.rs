@@ -9,6 +9,7 @@ use crate::{describe::NATIVE_RENDERER, emit, telemetry};
 impl App {
     /// Writes the report (and its end-frame PNG) and prints it.
     pub(super) fn finish(&mut self) {
+        self.game.leave();
         // Read the renderer's pool before report capture allocates its own
         // render target and staging buffer. This is not process memory or VRAM.
         let gpu_allocator = self.report.as_ref().and_then(|_| self.display.as_ref()?.renderer.gpu_allocator_report());
@@ -100,6 +101,7 @@ impl App {
             "sprite_resources": r.map_or(Value::Null, |r| r.sprite_resource_report()),
             "drawn": self.telemetry.drawn(),
             "dropped_ticks": self.pace.dropped(),
+            "rules": self.lanes.report(),
             "submitted_instances_last_frame": counts.map(|c| c.submitted),
             "draw_calls_last_frame": counts.map(|c| c.draws),
             "upload_bytes_last_frame": counts.map(|c| c.uploaded),

@@ -1227,6 +1227,23 @@ What the player does by itself:
   is true only in the last of them. A game that leaves its drawing out of the
   others gets back to full speed sooner.
 
+### Rules and drawing on their own threads
+
+The native player runs the game's rules on a thread of its own. While both fit into
+one frame it waits for a tick and draws it in that frame. When three frames
+in a row take over 11 ms, it begins the next tick while it draws the last one:
+a frame then takes as long as the longer of the two, and a tick shows one frame
+later. After 300 frames of under 8 ms it goes back.
+
+`--rules beside` and `--rules inline` hold it to one of the two, to compare them.
+With a recorded input, `--fixed-tick` or a tool that wants the same run every time it
+stays `inline` unless told. The report's `rules` says which it was (`mode`) and how
+many frames had a tick beside them (`frames_beside`).
+
+Words with nothing behind or around them are drawn once at full strength, and the
+GPU fades them: numbers that fade away in a fight cost a picture each, not one for
+every step of the fade.
+
 ## Native Sprite renderer measurements
 
 Native reports expose `renderer_cpu_phases.sprite_prepare` (painter ordering and

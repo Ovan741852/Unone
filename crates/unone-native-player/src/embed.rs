@@ -14,12 +14,11 @@ use crate::{
     startup::Launcher,
 };
 use std::{
-    cell::{Cell, RefCell},
+    cell::Cell,
     collections::BTreeSet,
     ffi::{CStr, CString, c_char, c_void},
     path::{Path, PathBuf},
     ptr::NonNull,
-    rc::Rc,
     sync::{Arc, Mutex},
     time::Instant,
 };
@@ -100,11 +99,11 @@ impl HostLoop for HostRun<'_> {
 }
 
 /// Files the game asked for that the app is still downloading.
-type Wanted = Rc<RefCell<BTreeSet<String>>>;
+type Wanted = Arc<Mutex<BTreeSet<String>>>;
 
 /// How a package on this device is read.
 struct PackageFiles {
-    read: Box<dyn FnMut(&str) -> R<Vec<u8>>>,
+    read: Box<dyn FnMut(&str) -> R<Vec<u8>> + Send>,
     /// The files the first screen needs, of an installed package (PackageLoader::open_with_startup).
     startup: Option<Vec<String>>,
     settings: Settings,
@@ -124,7 +123,7 @@ impl PackageFiles {
             None => (None, None),
         };
         let wanted = Wanted::default();
-        let asked = Rc::clone(&wanted);
+        let asked = Arc::clone(&wanted);
         let mut read = move |p: &str| -> R<Vec<u8>> {
             if p.starts_with("content/") && let Some(bundles) = &mut bundles {
                 return bundles.read(p);
@@ -318,7 +317,7 @@ pub extern "C" fn unone_player_presented_frames(player: *const EmbeddedPlayer) -
 #[unsafe(no_mangle)]
 pub extern "C" fn unone_player_wanted_files(player: *mut EmbeddedPlayer) -> *mut c_char {
     let Some(player) = (unsafe { player.as_ref() }) else { return std::ptr::null_mut() };
-    lines(std::mem::take(&mut *player.wanted.borrow_mut()).into_iter().collect())
+    lines(std::mem::take(&mut *player.wanted.lock().unwrap()).into_iter().collect())
 }
 
 /// One a line for `unone_player_free_string`; NULL for none.

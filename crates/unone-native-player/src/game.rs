@@ -1,6 +1,6 @@
-//! The game that runs in this player: its runtime, what it published last,
-//! the save it keeps and, in a replay, the recorded input that drives it.
-use std::{rc::Rc, time::Instant};
+//! The game that runs in this player: its rules, which have a thread of their own (`rules`), what they published last
+//! and, in a replay, the recorded input that drives them.
+use std::{sync::Arc, time::{Duration, Instant}};
 
 use serde_json::{Value, json};
 use unone_engine::{DisplayConfig, EngineRuntime, ErrorPolicy, InputFrame, WorldSnapshot};
@@ -11,15 +11,16 @@ use crate::{
     recovery,
     render::Renderer,
     replay::{self, InputSequence},
+    rules::{Kernel, Rules, Ticked, Turn},
     save::{SaveFile, Store},
     settings::{resolve_seed, tool_run},
 };
 
 pub(crate) struct Game {
-    package: Rc<Package>,
-    runtime: EngineRuntime,
+    package: Arc<Package>,
+    rules: Rules,
     snapshot: WorldSnapshot,
-    save: SaveFile,
+    display: Option<DisplayConfig>,
     replay: Option<InputSequence>,
     /// The policy this run sent to the runtime (None is strict) and why.
     error_policy: (Option<ErrorPolicy>, &'static str),
@@ -30,7 +31,7 @@ impl Game {
     /// Starts the package's game. `settings` learns the seed and the window size it starts with.
     pub(crate) fn start(loaded: LoadedPackage, presentation: &Value, settings: &mut Settings, store: Store) -> R<Self> {
         let LoadedPackage(package, lazy) = loaded;
-        let package = Rc::new(package);
+        let package = Arc::new(package);
         let seed = resolve_seed(settings);
         settings.seed = Some(seed);
         let spatial_backend = settings.spatial_backend.clone()
@@ -45,40 +46,44 @@ impl Game {
         project.image_group_host = !settings.headless && package.files.contains_key(crate::asset_groups::PLAN_PATH);
         let error_policy = recovery::resolve(settings.error_policy.as_deref(), tool_run(settings), presentation)?;
         project.error_policy = error_policy.0;
-        let mut save = SaveFile::open(settings, store, &project)?;
-        project.restored_save = save.take_restored();
-        let data = package.data_assets(&project)?;
+        let display = project.config.display;
         // The first window size: the command line's, else the project's design size, else 1280 x 720.
-        if settings.width.is_none() && settings.height.is_none() && let Some(display) = project.config.display {
+        if settings.width.is_none() && settings.height.is_none() && let Some(display) = display {
             settings.width = Some(display.width.get());
             settings.height = Some(display.height.get());
         }
-        let mut runtime = start_runtime(project, seed, Some(settings.window_size()), data)?;
-        if let Some(mut read) = lazy {
-            let shared = Rc::clone(&package);
-            runtime.data_assets().set_reader(move |source| match shared.get(&format!("content/{source}")) {
-                Ok(bytes) => Ok(bytes.to_vec()),
-                Err(_) => read(source),
-            });
-        }
-        attach_spatial_backend(&mut runtime, &spatial_backend)?;
-        let snapshot = prewarm(&mut runtime, settings.prewarm_ticks)?;
-        // Game.start may already have replaced the restored payload.
-        save.persist(&runtime)?;
-        Ok(Self { package, runtime, snapshot, save, replay, error_policy, recovery: Default::default() })
+        let (files, settings) = (Arc::clone(&package), settings.clone());
+        let (rules, snapshot) = Rules::start(move || {
+            let mut save = SaveFile::open(&settings, store, &project)?;
+            project.restored_save = save.take_restored();
+            let data = files.data_assets(&project)?;
+            let mut runtime = start_runtime(project, seed, Some(settings.window_size()), data)?;
+            if let Some(mut read) = lazy {
+                runtime.data_assets().set_reader(move |source| match files.get(&format!("content/{source}")) {
+                    Ok(bytes) => Ok(bytes.to_vec()),
+                    Err(_) => read(source),
+                });
+            }
+            attach_spatial_backend(&mut runtime, &spatial_backend)?;
+            let snapshot = prewarm(&mut runtime, settings.prewarm_ticks)?;
+            // Game.start may already have replaced the restored payload.
+            save.persist(&runtime)?;
+            Ok((Kernel { runtime, save }, snapshot))
+        })?;
+        Ok(Self { package, rules, snapshot, display, replay, error_policy, recovery: Default::default() })
     }
 
-    pub(crate) fn package(&self) -> &Rc<Package> {
+    pub(crate) fn package(&self) -> &Arc<Package> {
         &self.package
     }
 
-    /// What the last tick published.
+    /// What the last tick published; one still under way comes with `settle`.
     pub(crate) fn snapshot(&self) -> &WorldSnapshot {
         &self.snapshot
     }
 
     pub(crate) fn display(&self) -> Option<DisplayConfig> {
-        self.runtime.display()
+        self.display
     }
 
     /// Whether a bad picture is left out instead of ending the run.
@@ -98,15 +103,27 @@ impl Game {
         self.replay.as_ref().map(InputSequence::frame)
     }
 
-    /// One tick with `input`, for the renderer that shows the game, if any.
+    /// Begins a tick with `input`, for the renderer that shows the game, if any; `settle` takes over what comes of it.
     /// Both GUI and headless replay use the kernel's normalized input entry point.
-    pub(crate) fn tick(&mut self, mut input: InputFrame, mut renderer: Option<&mut Renderer>) -> R<()> {
+    pub(crate) fn begin(&mut self, mut input: InputFrame, presenting: bool, renderer: Option<&mut Renderer>) {
         // Presentation readiness is recorded input. A replay's own receipts
         // remain authoritative unless it asked for this machine's.
-        if self.replay.as_ref().is_none_or(InputSequence::has_live_resources) && let Some(renderer) = &mut renderer {
+        if self.replay.as_ref().is_none_or(InputSequence::has_live_resources) && let Some(renderer) = renderer {
             input.presentation_resources = renderer.sprite_feedback(&self.snapshot);
         }
-        self.snapshot = self.runtime.tick_with_input(&input).map_err(|error| error.explanation)?;
+        self.rules.begin(Turn { input, presenting, keeps_save: true });
+    }
+
+    /// Whether a tick runs beside what the player does now.
+    pub(crate) fn is_ticking(&self) -> bool {
+        self.rules.is_ticking()
+    }
+
+    /// Waits for the tick under way and shows what it published. Says how long it ran; None without one.
+    pub(crate) fn settle(&mut self, mut renderer: Option<&mut Renderer>) -> R<Option<Duration>> {
+        let Some(ticked) = self.rules.take() else { return Ok(None) };
+        let Ticked { snapshot, took } = ticked?;
+        self.snapshot = snapshot;
         if self.snapshot.recovered_errors.is_some() && let Some(renderer) = &mut renderer {
             renderer.asset_groups().resend();
         }
@@ -117,13 +134,19 @@ impl Game {
         if let Some(replay) = &mut self.replay {
             replay.applied();
         }
-        self.save.persist(&self.runtime)
+        Ok(Some(took))
+    }
+
+    /// Lets a tick under way end without showing it: the run is over.
+    pub(crate) fn leave(&mut self) {
+        drop(self.rules.take());
     }
 
     /// A tick nobody plays: without input, and without keeping its save.
     #[cfg(any(embedded, test))]
     pub(crate) fn run_idle(&mut self) -> R<()> {
-        self.snapshot = self.runtime.tick_with_input(&InputFrame::default()).map_err(|error| error.explanation)?;
+        self.rules.begin(Turn { input: InputFrame::default(), presenting: true, keeps_save: false });
+        self.snapshot = self.rules.take().expect("a tick was begun")?.snapshot;
         Ok(())
     }
 
@@ -147,7 +170,7 @@ impl Game {
     /// replay too, but OS window events are not replay input.
     pub(crate) fn set_viewport(&mut self, width: u32, height: u32) -> R<()> {
         if !self.is_replay() && height > 0 {
-            self.runtime.set_viewport_size(width.max(1), height).map_err(|e| e.explanation)?;
+            self.rules.ask(move |game| game.runtime.set_viewport_size(width.max(1), height).map_err(|e| e.explanation))?;
         }
         Ok(())
     }
@@ -155,19 +178,21 @@ impl Game {
     /// The part of the window nothing covers, in percent of its left, top, right and bottom.
     #[cfg(any(embedded, target_os = "ios"))]
     pub(crate) fn set_safe_area(&mut self, [left, top, right, bottom]: [f64; 4]) -> R<()> {
-        self.runtime.set_viewport_safe_area(left, top, right, bottom).map_err(|e| e.explanation)
+        self.rules.ask(move |game| game.runtime.set_viewport_safe_area(left, top, right, bottom).map_err(|e| e.explanation))
     }
 
     /// Publishes again what the game shows, after its window was told to it.
     pub(crate) fn observe(&mut self) {
-        self.snapshot = self.runtime.observe();
+        self.snapshot = self.rules.ask(|game| game.runtime.observe());
     }
 
     /// Hands the renderer the pictures the game asks for now.
     pub(crate) fn sync_pictures(&self, renderer: &mut Renderer) -> R<()> {
-        let groups = self.runtime.image_group_plan_since(renderer.asset_groups().revision());
+        let (groups, sprites) = (renderer.asset_groups().revision(), renderer.sprite_plan_revision());
+        let (groups, plan) = self.rules.ask(move |game| {
+            (game.runtime.image_group_plan_since(groups), game.runtime.sprite_resource_plan_since(sprites))
+        });
         renderer.asset_groups().accept(groups);
-        let plan = self.runtime.sprite_resource_plan_since(renderer.sprite_plan_revision());
         renderer.sync_sprite_resources(&self.snapshot, plan, &self.package)
     }
 
@@ -188,11 +213,11 @@ impl Game {
     }
 
     pub(crate) fn save_report(&self) -> Value {
-        self.save.report()
+        self.rules.ask(|game| game.save.report())
     }
 
     pub(crate) fn spatial_report(&self) -> Value {
-        self.runtime.spatial().report()
+        self.rules.ask(|game| game.runtime.spatial().report())
     }
 
     pub(crate) fn replay_report(&self) -> Option<Value> {
@@ -260,7 +285,8 @@ mod tests {
 
     fn after_a_tick(game: &mut Game) -> String {
         let input = game.recorded_input().unwrap_or_default();
-        game.tick(input, None).unwrap();
+        game.begin(input, true, None);
+        game.settle(None).unwrap();
         unone_engine::observation_digest(game.snapshot()).unwrap()
     }
 
@@ -279,5 +305,25 @@ mod tests {
         }
         assert_ne!(played.snapshot().observations["viewport"], still.snapshot().observations["viewport"]);
         std::fs::remove_file(inputs).unwrap();
+    }
+
+    #[test]
+    fn what_a_tick_publishes_shows_once_it_is_taken_over_and_what_is_told_meanwhile_comes_after_it() {
+        let mut game = game(None);
+        let viewport = |game: &Game| game.snapshot().observations["viewport"].clone();
+        after_a_tick(&mut game);
+        let (frame, small) = (game.snapshot().frame, viewport(&game));
+        game.begin(InputFrame::default(), true, None);
+        assert!(game.is_ticking());
+        game.set_viewport(720, 1280).unwrap();
+        assert_eq!(game.snapshot().frame, frame, "the one before stays while a tick runs");
+        assert!(game.settle(None).unwrap().is_some());
+        assert_eq!((game.snapshot().frame, viewport(&game)), (frame + 1, small.clone()));
+        assert!(game.settle(None).unwrap().is_none(), "nothing is under way");
+        after_a_tick(&mut game);
+        assert_ne!(viewport(&game), small);
+        game.begin(InputFrame::default(), true, None);
+        game.leave();
+        assert_eq!(game.snapshot().frame, frame + 2, "a run that is over shows no other tick");
     }
 }
