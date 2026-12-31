@@ -1,5 +1,5 @@
-//! Group 3 of materials with samplers (unone-shader): image assets and the runtime data textures of `api.texture`,
-//! each read nearest and clamped as the Web player reads them.
+//! Group 3 of materials with samplers (unone-shader): image assets, the runtime data textures of `api.texture` and the
+//! picture drawn so far (`scene_copy`), each read nearest and clamped as the Web player reads them.
 use std::{
     collections::{BTreeMap, HashMap},
     sync::Arc,
@@ -9,7 +9,7 @@ use unone_engine::{DataTexture, DataTextureFormat, ShaderMaterialDefinition, Sha
 use unone_shader::SAMPLER_ROWS;
 use wgpu::util::DeviceExt;
 
-use super::{Gpu, R, Stats};
+use super::{Gpu, R, Stats, scene_copy::SceneCopy};
 
 /// A picture and the buffer that says whether its rows are stored bottom first.
 type Picture<'a> = (&'a wgpu::TextureView, &'a wgpu::Buffer);
@@ -28,9 +28,13 @@ struct Uploaded {
 #[derive(Default)]
 pub(super) struct MaterialSamplers {
     data: BTreeMap<String, Uploaded>,
-    groups: HashMap<Vec<(bool, String)>, Arc<wgpu::BindGroup>>,
+    groups: HashMap<Vec<Source>, Arc<wgpu::BindGroup>>,
+    /// While a drawn mesh reads the picture.
+    scene: Option<SceneCopy>,
     /// The first texel a data texture stores is its bottom left, as WebGL reads it.
     bottom_first: Option<wgpu::Buffer>,
+    /// The first texel of a copy of the picture is its top left.
+    top_first: Option<wgpu::Buffer>,
     zeros: [Option<wgpu::TextureView>; 2],
 }
 
@@ -68,7 +72,7 @@ impl MaterialSamplers {
             self.data.remove(id);
         }
         if !gone.is_empty() {
-            self.groups.retain(|key, _| !key.iter().any(|(data, id)| *data && gone.contains(id)));
+            self.groups.retain(|key, _| !key.iter().any(|(_, source)| matches!(source, Some(ShaderTextureSource::Data(id)) if gone.contains(id))));
         }
         for (id, source) in &s.data_textures {
             let shape = (source.width, source.height, source.format);
@@ -94,7 +98,17 @@ impl MaterialSamplers {
 
     /// Forget groups that read an asset `keep` refuses.
     pub(super) fn retain_assets(&mut self, keep: impl Fn(&str) -> bool) {
-        self.groups.retain(|key, _| key.iter().all(|(data, id)| *data || id.is_empty() || keep(id)));
+        self.groups.retain(|key, _| key.iter().all(|(_, source)| !matches!(source, Some(ShaderTextureSource::Asset(id)) if !keep(id))));
+    }
+
+    pub(super) fn keep_scene_copy(&mut self, gpu: &Gpu, wanted: bool) {
+        if SceneCopy::keep(&mut self.scene, gpu, wanted) {
+            self.groups.retain(|key, _| !key.iter().any(|(_, source)| matches!(source, Some(ShaderTextureSource::Scene(_)))));
+        }
+    }
+
+    pub(super) fn scene_copy(&self) -> Option<&SceneCopy> {
+        self.scene.as_ref()
     }
 
     /// What `material` reads; `asset` finds the picture of a resident image.
@@ -105,17 +119,11 @@ impl MaterialSamplers {
         asset: impl Fn(&str) -> Option<Picture<'a>>,
     ) -> R<Arc<wgpu::BindGroup>> {
         let sources: Vec<Source> = material.samplers.values().map(|sampler| (sampler.kind, sampler.source.clone())).collect();
-        let key: Vec<(bool, String)> = sources.iter().map(key_of).collect();
-        if let Some(group) = self.groups.get(&key) {
+        if let Some(group) = self.groups.get(&sources) {
             return Ok(group.clone());
         }
-        let bottom_first = self.bottom_first.get_or_insert_with(|| {
-            gpu.device().create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("native-data-texture-rows"),
-                usage: wgpu::BufferUsages::COPY_SRC,
-                contents: bytemuck::cast_slice(&[1f32, 0., 0., 0.]),
-            })
-        });
+        let bottom_first = self.bottom_first.get_or_insert_with(|| rows(gpu, 1.));
+        let top_first = self.top_first.get_or_insert_with(|| rows(gpu, 0.));
         for (kind, zero) in [ShaderSamplerType::Float, ShaderSamplerType::Int].into_iter().zip(&mut self.zeros) {
             // A new texture reads as zeros until it is written.
             let format = if kind == ShaderSamplerType::Int { DataTextureFormat::R32i } else { DataTextureFormat::Rgba8 };
@@ -130,22 +138,26 @@ impl MaterialSamplers {
                     let held = self.data.get(id).ok_or_else(|| format!("DATA_TEXTURE_MISSING: {id}"))?;
                     (&held.view, &*bottom_first)
                 }
+                // Without the 3D camera there is no such picture.
+                Some(ShaderTextureSource::Scene(picture)) => match &self.scene {
+                    Some(copy) => (copy.view(*picture), &*top_first),
+                    None => (self.zeros[0].as_ref().expect("made above"), &*top_first),
+                },
             });
         }
         let group = bind(gpu, material, &pictures);
-        self.groups.insert(key, group.clone());
+        self.groups.insert(sources, group.clone());
         Ok(group)
     }
 }
 
-/// Unbound samplers of either kind differ, so an integer one has a name no asset has.
-fn key_of((kind, source): &Source) -> (bool, String) {
-    match source {
-        None if *kind == ShaderSamplerType::Int => (true, String::new()),
-        None => (false, String::new()),
-        Some(ShaderTextureSource::Asset(id)) => (false, id.clone()),
-        Some(ShaderTextureSource::Data(id)) => (true, id.clone()),
-    }
+/// Says of a picture whether its rows are stored bottom first: 1, or 0.
+fn rows(gpu: &Gpu, bottom_first: f32) -> wgpu::Buffer {
+    gpu.device().create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("native-picture-rows"),
+        usage: wgpu::BufferUsages::COPY_SRC,
+        contents: bytemuck::cast_slice(&[bottom_first, 0., 0., 0.]),
+    })
 }
 
 /// A texture and a sampler for each of the material's samplers, then their row orders. Nothing is filtered: 32-bit

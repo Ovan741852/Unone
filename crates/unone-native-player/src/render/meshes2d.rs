@@ -73,6 +73,8 @@ pub(super) struct MeshDraw {
     /// What the material's samplers read.
     samplers: Option<Arc<wgpu::BindGroup>>,
     block: u32,
+    /// It reads the picture drawn before it.
+    pub(super) reads_scene: bool,
 }
 
 pub(super) fn ensure_supported(s: &WorldSnapshot) -> R<()> {
@@ -139,6 +141,7 @@ impl Meshes2d {
             picture: picture.ok_or_else(|| format!("NATIVE_GEOMETRY3D_TEXTURE_MISSING: mesh '{id}'"))?,
             samplers,
             block: frame.programs.block(draw, material, |_| None),
+            reads_scene: material.is_some_and(ShaderMaterialDefinition::reads_scene),
         }))
     }
 

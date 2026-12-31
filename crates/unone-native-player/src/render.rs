@@ -19,6 +19,7 @@ mod post;
 mod program_store;
 mod programs;
 mod scene2d;
+mod scene_copy;
 mod scene_pass;
 mod sprites2d;
 mod stats;
@@ -45,7 +46,7 @@ use scene2d::{Scene2d, Space};
 use scene_pass::ScenePass;
 use stats::{Counts, Phase, Stats};
 use textures::{TextureResidency, Textures, solid_texture};
-use world3d::World3d;
+use world3d::{World3d, WorldTarget};
 
 type R<T> = Result<T, String>;
 
@@ -420,7 +421,8 @@ impl Renderer {
         let presentation = frame.is_none() && self.presentation_bloom;
         let settings = frame.map(|frame| frame.post).unwrap_or_default();
         // A scene in the target's own format and size is shown as it is; any other the chain brings there, with no pass on too.
-        if !presentation && !settings.any() && self.gpu.scene_is_surface() {
+        // A picture that is read on its way cannot be the surface's.
+        if !presentation && !settings.any() && self.gpu.scene_is_surface() && !self.scene.reads_picture() {
             return None;
         }
         let post = self.post.get_or_insert_with(|| new_post(&self.gpu, &self.targets));
@@ -448,8 +450,8 @@ impl Renderer {
     fn draw_world(&mut self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView) {
         // Bringing a picture out of the GPU's own memory costs a phone a good part of drawing it: only what is read again.
         let keep_depth = self.post.as_ref().is_some_and(PostChain::reads_depth) || self.projected.shows();
-        let color = self.targets.color(view, wgpu::LoadOp::Clear(clear_color(self.gpu.scene_format())), self.scene.has_sprites());
-        self.world.draw(encoder, color, (self.targets.pass_depth(), keep_depth), &self.scene, self.scene_visible(), &self.clock, &mut self.stats);
+        let onto = WorldTarget { targets: &self.targets, view, clear: clear_color(self.gpu.scene_format()), keep_color: self.scene.has_sprites(), keep_depth, copy: self.textures.scene_copy() };
+        self.world.draw(encoder, onto, &self.scene, self.scene_visible(), &self.clock, &mut self.stats);
         if keep_depth {
             self.targets.resolve_depth(encoder);
         }

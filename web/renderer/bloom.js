@@ -206,7 +206,8 @@ export function createBloom(THREE,renderer,settings) {
     },
     // Where draw() renders the world with this pipeline: null is the canvas.
     // Where the world is drawn: postTarget while any post-processing pass runs, otherwise the canvas or, smaller, a target like it.
-    worldTarget(pipeline,share=1){return active(pipeline)?base:share<1?small.target:null;},postTarget:base,
+    // `read`: meshes read the picture, which those of the canvas could not.
+    worldTarget(pipeline,share=1,read=false){return active(pipeline)?base:share<1||read?small.target:null;},postTarget:base,
     contextLost(retire){targets.contextLost(retire);retire(bright);retire(blur);retire(combine);retire(fxaa);retire(enlarge);small.contextLost(retire);retire(quad.geometry);},
     resetMeasurements(){timer.reset();},
     setEnabled(value){enabled=Boolean(value);},
@@ -219,8 +220,8 @@ export function createBloom(THREE,renderer,settings) {
     // Whether a draw would run any post-processing pass at all.
     active(pipeline){return active(pipeline);},
     // lookFrom: a camera from a look, for the passes that draw the world once more (null where the world has no camera of its own).
-    // share: how large the world is drawn, of the canvas.
-    draw(worldScene,worldCamera,overlay,pipeline,lookFrom=null,share=pipeline?.scale??1) {
+    // share: how large the world is drawn, of the canvas. read: meshes read the picture (scene-textures.js).
+    draw(worldScene,worldCamera,overlay,pipeline,lookFrom=null,share=pipeline?.scale??1,read=false) {
       if(disposed)throw Error('POSTPROCESSING_DISPOSED');
       const bloomOn=pipeline?pipeline.bloom.on:enabled,aoOn=pipeline?pipeline.ao.on:aoEnabled;
       const tone=pipeline?pipeline.tone:configuredTone,post=pipeline?.extensions??[];
@@ -252,7 +253,7 @@ export function createBloom(THREE,renderer,settings) {
         }
         if(post.length)extensions(post,antialias?1:0,!enlarged,worldScene,lookFrom);
         if(enlarged){enlarge.uniforms.image.value=chain[after%2].texture;pass(enlarge,null);}
-      } else if(share<1){targets.release();small.draw(world,size.x,size.y,share);}
+      } else if(share<1||read){targets.release();small.draw(world,size.x,size.y,share,read);}
       else {targets.release();small.release();renderer.setRenderTarget(null);world();}
       }finally{timer.end(query);}
     },

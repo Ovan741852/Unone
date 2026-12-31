@@ -20,7 +20,7 @@ import {particlePlace,placesOf} from '../shared/picture-list.mjs';
 const packaged=asset=>typeof document==='undefined'?asset.source:new URL('content/'+asset.source,document.baseURI).href;
 
 /** `createParticles` is the particle system's renderer, `sprites` what world-sprites.js takes besides what is known here. */
-export function createWorldScene(THREE,renderer,{backend,view,assets,linkLoss,stager,createParticles,memory,sprites:spriteOptions,loadDataAssetUrl=packaged,profile}){
+export function createWorldScene(THREE,renderer,{backend,view,assets,linkLoss,stager,sceneTextures=null,createParticles,memory,sprites:spriteOptions,loadDataAssetUrl=packaged,profile}){
   const {scene,root,world3d}=view,frameTexture=asset=>assets.texture(asset,'whileUsed');
   const lighting=createLighting(THREE,renderer,world3d);
   const instances=createInstanceRenderer(THREE,world3d,assets.mesh,memory,lighting);
@@ -30,7 +30,7 @@ export function createWorldScene(THREE,renderer,{backend,view,assets,linkLoss,st
   const sprites=createWorldSprites(THREE,renderer,{root,backend,assets,linkLoss,stager,...spriteOptions});
   const heightfields=createHeightfieldRenderer(THREE,world3d,assets.texture,lighting);
   const curvature=createWorldCurvature(),dataTextures=createDataTextures(THREE,{memory}),compiler=createMeshCompiler(THREE,renderer,backend);
-  const geometry3d=createGeometry3DRenderer(THREE,world3d,{textureFor:frameTexture,memory,curvature,dataTextures,compileMesh:compiler.compile,
+  const geometry3d=createGeometry3DRenderer(THREE,world3d,{textureFor:frameTexture,memory,curvature,dataTextures,sceneTextures,compileMesh:compiler.compile,
     uploadTexture:backend==='webgl'&&typeof renderer.initTexture==='function'?texture=>renderer.initTexture(texture):null,
     // A picture is staged as the world uploads one: rows turned over, alpha straight.
     stageTexture:stager?texture=>texture.isDataTexture||texture.isCompressedTexture||!texture.flipY||texture.premultiplyAlpha?null:stager.take(texture.source.data,IMAGE_STAGE_WORLD):null});

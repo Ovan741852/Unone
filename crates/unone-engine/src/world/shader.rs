@@ -64,7 +64,8 @@ impl ShaderMaterials {
             return Err("SHADER_UNIFORM_INVALID: values must be finite f32-compatible numbers".into());
         }
         let definition = self.0.get(material).ok_or_else(|| format!("SHADER_MATERIAL_UNKNOWN: '{material}'"))?;
-        let current = definition.uniforms.get(name).ok_or_else(|| format!("SHADER_UNIFORM_UNKNOWN: '{material}.{name}' is not declared"))?;
+        let current =
+            definition.uniforms.get(name).ok_or_else(|| format!("SHADER_UNIFORM_UNKNOWN: '{material}.{name}' is not declared"))?;
         if !current.same_type(&value) {
             return Err(format!("SHADER_UNIFORM_TYPE: '{material}.{name}' must retain its declared scalar/vector width"));
         }
@@ -106,7 +107,10 @@ impl ShaderMaterials {
                     "SHADER_TEXTURE_TYPE: '{material}.{sampler}' needs a float sampler and a 1..256 byte asset ID for an asset"
                 ));
             }
-            Some(ShaderTextureSource::Asset(_)) => {}
+            Some(ShaderTextureSource::Scene(_)) if declared.kind != ShaderSamplerType::Float => {
+                return Err(format!("SHADER_TEXTURE_TYPE: '{material}.{sampler}' needs a float sampler for the scene"));
+            }
+            Some(ShaderTextureSource::Asset(_) | ShaderTextureSource::Scene(_)) => {}
         }
         crate::Shared::make_mut(&mut self.0)
             .get_mut(material)

@@ -9,7 +9,7 @@ import {createMeshPrograms} from './mesh-programs.js';
 import {worldFieldPublication} from '../shared/world-field-publication.mjs';
 import {keepsEntries} from '../shared/world-tables.mjs';
 import {declarationOf} from '../shared/shader-definitions.mjs';
-import {placesOf} from '../shared/picture-list.mjs';
+import {placesOf,readsScene} from '../shared/picture-list.mjs';
 import {cloneTexture} from './texture-cache-policy.js';
 import {IMAGE_STAGE_PENDING,uploadStaged} from '../shared/image-staging.mjs';
 const FORMATS={'f32le-p3-uv2-rgba4-u32-v1':{stride:9,billboard:false},'f32le-p3-o2-uv2-rgba4-u32-v1':{stride:11,billboard:true}};
@@ -165,7 +165,7 @@ function createPictureQueue(){
   };
 }
 // uploadTexture(texture): puts it on the GPU now (WebGLRenderer.initTexture).
-export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvature,dataTextures,compileMesh,uploadTexture=null,stageTexture=null,now=()=>performance.now()}){
+export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvature,dataTextures,sceneTextures=null,compileMesh,uploadTexture=null,stageTexture=null,now=()=>performance.now()}){
   const uploads=createUploadPace(uploadTexture,stageTexture,now),pictures=createPictureQueue();
   const records=new Map(),variants=new Map(),object=new THREE.Object3D();let rebuilds=0,updates=0,bufferGrowths=0,samplerBuilds=0,samplerDisposes=0;
   const pendingTrims=new Map();let nextTrim=0,bufferTrims=0,trimmedBytes=0;
@@ -256,8 +256,9 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
     if(sealed)interfaces.set(sealed,key);
     return key;
   }
-  // Points each declared sampler at its bound texture; false while an asset loads.
-  function bindSamplers(material,definition,specs){
+  // Points each declared sampler at its bound texture; false while an asset loads. `scenes`: scene-textures.js, or null
+  // where a mesh cannot read the picture and what would show it reads zero.
+  function bindSamplers(material,definition,specs,scenes){
     let ready=true;
     for(const [name,sampler]of Object.entries(definition.samplers??{})){
       const source=sampler.source,kind=sampler.type??'float';let texture=dataTextures.zero(kind);
@@ -268,7 +269,7 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
         const spec=specs.get(source.asset);if(spec?.kind!=='texture2d')throw Error(`SHADER_TEXTURE_MISSING: ${source.asset}`);
         const loaded=textureFor(spec);if(!loaded)throw Error(`SHADER_TEXTURE_LOADER_MISSING: ${source.asset}`);if(loaded.error)throw loaded.error;
         if(loaded.state==='ready'&&uploads.ready(loaded.texture))texture=loaded.texture;else ready=false;
-      }
+      }else if(source?.scene!==undefined)texture=scenes?.texture(source.scene)??texture;
       material.uniforms[name].value=texture;
     }
     return ready;
@@ -527,6 +528,8 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
     const alive=new Set(),materials=world.shader_materials;uploads.begin(paced);pictures.begin(paced);
     const frame={materials,leasedMaterials:worldFieldPublication(materials),keepsMeshes:keepsEntries(meshes)};
     const leased=keepsEntries(placements)||worldFieldPublication(placements);
+    // A part of the canvas is drawn on it at once; nothing there can be read.
+    const scenes=world.camera3d&&!world.camera3d.rect?sceneTextures:null;sceneTextures?.begin();
     shared.unone_time.value=Number(world.time_seconds??0);shared.unone_frame.value=Number(world.frame??0);
     // Undo the host's left-handed root mirror (world3d scale z = -1) for game shaders.
     shared.unone_handedness.value.makeScale(1,1,world.camera3d?.handedness==='left'?-1:1);
@@ -541,7 +544,7 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
       if(shader){
         // A definition that was joined from its parts is another object when a value changed.
         if(record.valued!==definition||!declarationOf(definition)){applyMeshShaderValues(record.mesh.material,definition);record.valued=definition;}
-        ready=!later&&bindSamplers(record.mesh.material,definition,specs);
+        ready=!later&&bindSamplers(record.mesh.material,definition,specs,scenes);
       }
       if(packed)setPacked(record,packed);
       else{setTransforms(record,transforms,leased);setColors(record,placement?.colors??null,leased);}
@@ -549,6 +552,8 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
       if(mesh.texture&&!later&&!setTexture(record,mesh,specs))ready=false;
       if(!ready&&!later)pictures.waits(unseen);
       show(record,mesh,count,row,places[record.item],ready);
+      const reads=scenes!==null&&readsScene(definition);
+      if(reads||record.reads){record.reads=reads;for(const drawn of [record.mesh,...record.simpler])if(drawn)sceneTextures.reads(drawn,reads,drawn.visible);}
     }
     for(const [id,record]of records)if(!alive.has(id)){dispose(record);records.delete(id);pendingTrims.delete(id);}
     trimIdleBuffers(meshes,materials);

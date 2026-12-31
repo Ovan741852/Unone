@@ -71,7 +71,7 @@ pub struct ShaderVarying {
 
 pub const MAX_SHADER_SAMPLERS: usize = 8;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum ShaderSamplerType {
@@ -83,7 +83,7 @@ pub enum ShaderSamplerType {
 }
 
 /// What a sampler reads.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum ShaderTextureSource {
@@ -91,6 +91,20 @@ pub enum ShaderTextureSource {
     Asset(String),
     /// A runtime data texture (`api.texture`), bound with `api.shader.setTexture`.
     Data(String),
+    /// The picture the mesh is drawn into, as it is just before.
+    Scene(ScenePicture),
+}
+
+/// What a mesh may read of the picture it is drawn into. It is taken once a frame, when the first mesh that reads it
+/// is due, and such meshes come after everything else that is solid (`crate::picture`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum ScenePicture {
+    /// Its colors in linear light.
+    Color,
+    /// How far it is: 0 at the near plane, 1 at the far one and where nothing is, as `gl_FragCoord.z`.
+    Depth,
 }
 
 /// A texture input of both mesh stages. Unbound samplers read zero.
@@ -221,6 +235,11 @@ impl ShaderMaterialDefinition {
         self.vertex.is_some() || !self.samplers.is_empty()
     }
 
+    /// Whether it reads the picture its meshes are drawn into, so that they are drawn after what it may show.
+    pub fn reads_scene(&self) -> bool {
+        self.samplers.values().any(|sampler| matches!(sampler.source, Some(ShaderTextureSource::Scene(_))))
+    }
+
     fn validate_interface(&self) -> Result<(), String> {
         if self.vertex.is_none() && !(self.attributes.is_empty() && self.varyings.is_empty()) {
             return Err("SHADER_DEFINITION_INVALID: attributes and varyings need a vertex stage".into());
@@ -262,6 +281,10 @@ impl ShaderMaterialDefinition {
                     return Err(format!(
                         "SHADER_TEXTURE_INVALID: '{name}': data textures exist only at runtime; bind them with api.shader.setTexture"
                     ));
+                }
+                Some(ShaderTextureSource::Scene(_)) if sampler.kind == ShaderSamplerType::Float => {}
+                Some(ShaderTextureSource::Scene(_)) => {
+                    return Err(format!("SHADER_TEXTURE_INVALID: '{name}' reads the scene, which needs a float sampler"));
                 }
             }
         }
@@ -331,7 +354,9 @@ mod tests {
         );
         let missing = reject(&|d| d.vertex = Some("void main() {}".into()));
         assert!(missing.contains("the vertex source does not define `vec4 unoneVertex(vec3 position, mat4 model)`;"), "{missing}");
-        assert!(reject(&|d| d.fragment = format!("#version 300 es\n{}", d.fragment).into()).contains("the fragment source contains #version"));
+        assert!(
+            reject(&|d| d.fragment = format!("#version 300 es\n{}", d.fragment).into()).contains("the fragment source contains #version")
+        );
         assert!(reject(&|d| d.vertex = None).contains("need a vertex stage"));
         assert!(reject(&|d| d.attributes[0].name = "zoom".into()).starts_with("SHADER_INPUT_INVALID"), "inputs never shadow uniforms");
         assert!(reject(&|d| d.varyings[0].name = "cell".into()).starts_with("SHADER_INPUT_INVALID"));
@@ -370,6 +395,10 @@ mod tests {
         let as_json = serde_json::to_value(&definition.samplers).unwrap();
         assert_eq!(as_json, serde_json::json!({"ground":{"type":"float","source":{"asset":"texture://ground"}},"heights":{"type":"int"}}));
         let mut data = definition.clone();
+        assert!(!data.reads_scene());
+        data.samplers.get_mut("heights").unwrap().source = Some(ShaderTextureSource::Scene(ScenePicture::Depth));
+        assert!(data.reads_scene());
+        assert!(data.validate().is_err(), "an integer sampler cannot read the scene");
         data.samplers.get_mut("heights").unwrap().source = Some(ShaderTextureSource::Data("heights".into()));
         assert!(data.validate().unwrap_err().contains("runtime"), "scenes cannot name runtime textures");
         let mut clash = definition.clone();

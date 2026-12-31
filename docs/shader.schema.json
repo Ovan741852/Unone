@@ -1,6 +1,21 @@
 {
   "$comment": "Generated from Rust deserialization types by game schema. Do not edit. Runtime semantic validators additionally check ranges, references, formats and capabilities.",
   "$defs": {
+    "ScenePicture": {
+      "description": "What a mesh may read of the picture it is drawn into. It is taken once a frame, when the first mesh that reads it\nis due, and such meshes come after everything else that is solid (`crate::picture`).",
+      "oneOf": [
+        {
+          "const": "color",
+          "description": "Its colors in linear light.",
+          "type": "string"
+        },
+        {
+          "const": "depth",
+          "description": "How far it is: 0 at the near plane, 1 at the far one and where nothing is, as `gl_FragCoord.z`.",
+          "type": "string"
+        }
+      ]
+    },
     "ShaderAttribute": {
       "additionalProperties": false,
       "description": "A named per-vertex input of 1..4 floats.",
@@ -96,6 +111,19 @@
           },
           "required": [
             "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The picture the mesh is drawn into, as it is just before.",
+          "properties": {
+            "scene": {
+              "$ref": "#/$defs/ScenePicture"
+            }
+          },
+          "required": [
+            "scene"
           ],
           "type": "object"
         }

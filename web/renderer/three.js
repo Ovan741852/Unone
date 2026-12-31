@@ -3,6 +3,7 @@ import {parseTextureCache} from './texture-cache-policy.js';
 import {createImageFit} from './image-fit.js';
 import { createParticleRenderer } from "./particles.js?build=particle-fx-v1";
 import {createBloom,normalizePostProcessing} from './bloom.js';
+import {createSceneTextures} from './scene-textures.js';
 import {createEffects} from './effekseer.js';
 import {createGpuUi} from './ui-gpu.js';
 import {createParticleOverlay} from './particle-overlay.js';
@@ -107,7 +108,7 @@ async function openParts(canvas,options,wanted){
   const webgl=backend==='webgl';
   renderer.info.autoReset=false;
   const clearRecovery=webgl?installContextClearRecovery(THREE,renderer,canvas):null;
-  const bloom=webgl?createBloom(THREE,renderer,options.postprocessing):null;
+  const bloom=webgl?createBloom(THREE,renderer,options.postprocessing):null,sceneTextures=webgl?createSceneTextures(THREE,renderer):null;
   const {post,setBloom,setAO}=createPostSwitches(bloom,options,{checked:wanted.checked,fallback});
   const passes=createRenderPasses(THREE,renderer,options.renderPasses??{});
   const effects=await createEffects(renderer.getContext?.(),options.getAssetManifest?.()?.assets??[],options.loadAssetUrl);
@@ -122,7 +123,7 @@ async function openParts(canvas,options,wanted){
     onRestored(){worldScene.sprites.contextRestored();options.onSurfaceChange?.(true);}});
   // Pictures on their way to the GPU, decoded off this thread.
   const stager=webgl&&typeof renderer.initTexture==='function'&&options.getImageAssets?createImageStager({maxSize:renderer.capabilities?.maxTextureSize,probe:()=>probeImageStage(renderer.getContext())}):null;
-  const worldScene=createWorldScene(THREE,renderer,{backend,view,assets,linkLoss:raster.linkLoss,stager,createParticles:createParticleRenderer,
+  const worldScene=createWorldScene(THREE,renderer,{backend,view,assets,linkLoss:raster.linkLoss,stager,sceneTextures,createParticles:createParticleRenderer,
     memory:options.instanceMemory,loadDataAssetUrl:options.loadDataAssetUrl,profile,
     sprites:{getAssetCatalog:options.getAssetCatalog,getImageAssets:options.getImageAssets,budget:options.spriteResourceBudget,
       preparing:compile=>bloom?bloom.withWorldPreparationTargets(compile):compile()}});
@@ -138,7 +139,7 @@ async function openParts(canvas,options,wanted){
   function contextLost(){
     options.onSurfaceChange?.(false);
     const seen=new Set(),retire=value=>{if(value&&!seen.has(value)){seen.add(value);value.dispose();}};
-    worldScene.contextLost(retire);assets.contextLost(retire);bloom?.contextLost(retire);
+    worldScene.contextLost(retire);assets.contextLost(retire);bloom?.contextLost(retire);sceneTextures?.contextLost(retire);
     over.contextLost();
     projected.contextLost();over.batches.clear();
   }
@@ -153,18 +154,18 @@ async function openParts(canvas,options,wanted){
     raster.dispose();projected.dispose();clearRecovery?.dispose();
     over.dispose();stager?.close();
     hooks.dispose();
-    passes.dispose();bloom?.dispose();
+    passes.dispose();bloom?.dispose();sceneTextures?.dispose();
     worldScene.dispose();clearTextures();
     if(keepSurface&&webgl)resetForNextRenderer(renderer);
     renderer.dispose?.();
   }
 
-  return {THREE,renderer,backend,webgl,desynchronized,bloom,setBloom,setAO,passes,effects,profile,view,assets,projected,raster,stager,worldScene,imageFit,over,hooks,
+  return {THREE,renderer,backend,webgl,desynchronized,bloom,sceneTextures,setBloom,setAO,passes,effects,profile,view,assets,projected,raster,stager,worldScene,imageFit,over,hooks,
     clearTextures,dispose};
 }
 
 // The order of a frame: what one draw does with the parts, and what it answers when a part is not there yet.
-function createFrame({renderer,backend,bloom,passes,effects,profile,view,assets,projected,raster,worldScene,imageFit,over,hooks},options,wanted){
+function createFrame({renderer,backend,bloom,sceneTextures,passes,effects,profile,view,assets,projected,raster,worldScene,imageFit,over,hooks},options,wanted){
   const finish=(outcome,result)=>{profile?.outcome(outcome);return result;};
   const unavailable=()=>finish('skipped_raster_unavailable',DRAW_SKIPPED.raster_unavailable);
 
@@ -205,7 +206,7 @@ function createFrame({renderer,backend,bloom,passes,effects,profile,view,assets,
   }
 
   function submitWorld(world,camera,visible,pipeline,share){
-    const rect=world.camera3d?.rect,area=view.area(rect,share);
+    const rect=world.camera3d?.rect,area=view.area(rect,share),read=Boolean(sceneTextures?.wanted);
     worldScene.aim(world,area);
     if(visible&&area)imageFit.world(view.scene,camera,area.width,area.height);
     const overlay=visible&&effects?()=>{effects.draw(world,camera);renderer.resetState();}:null;
@@ -215,11 +216,11 @@ function createFrame({renderer,backend,bloom,passes,effects,profile,view,assets,
         if(bloom?.active(pipeline)||pipeline&&!pipeline.scene)throw Error('CAMERA_RECT_UNSUPPORTED: a camera rect cannot combine with bloom, tone mapping or render pipeline passes yet');
         view.drawInRect(rect,plain);
       }
-      else if(bloom)bloom.draw(view.scene,camera,overlay,pipeline,world.camera3d?view.lookFrom:null,share);
+      else if(bloom)bloom.draw(view.scene,camera,overlay,pipeline,world.camera3d?view.lookFrom:null,share,read);
       else plain();
     });
     over.worldSubmitted();
-    const output=rect?null:bloom?.worldTarget(pipeline,share)??null;
+    const output=rect?null:bloom?.worldTarget(pipeline,share,read)??null;
     worldScene.prepareMeshPrograms(world,pipeline&&bloom?[output?null:bloom.postTarget,output]:[output]);
   }
 
@@ -349,6 +350,6 @@ export async function createThreeRenderer(canvas, options = {}) {
     metrics:()=>({webgl_desynchronized:webglDesynchronizedMetrics(renderer,desynchronized,backend),...assets.metrics(),raster:raster.metrics(),
       ui_image_batches:over.batches.metrics(),link_loss:raster.linkLoss.metrics(),...worldScene.metrics(),...projected.metrics(),
       draw_calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,textures:renderer.info.memory.textures,geometries:renderer.info.memory.geometries,
-      particle_overlay:over.particles?.metrics()??{supported:false},effects:effects?.count??0,...bloom?.metrics()}),
+      particle_overlay:over.particles?.metrics()??{supported:false},effects:effects?.count??0,...parts.sceneTextures?.metrics(),...bloom?.metrics()}),
   };
 }

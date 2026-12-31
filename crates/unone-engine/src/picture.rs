@@ -4,7 +4,8 @@
 //!
 //! - Every visible item is listed; no item, no drawing. A mesh out of sight keeps its item: `crate::sight` tells its
 //!   copies.
-//! - The world's own meshes and what is solid come first, and depth decides among them. Then `order` decides, a sprite's
+//! - The world's own meshes and what is solid come first, and depth decides among them; a solid mesh whose material reads
+//!   the picture (`crate::ScenePicture`) comes after the others. Then `order` decides, a sprite's
 //!   being its layer; then what is farther from the camera comes first, and the 2D camera looks down along z, where a
 //!   layer of sprites is at a thousandth of its number; then what was there first.
 //! - Particles under the 2D camera come after everything of the highest order their height reaches, with 3D cameras
@@ -15,7 +16,7 @@ use std::{
 };
 
 use crate::{
-    GEOMETRY3D_INSTANCE_BYTES, Geometry3D, Geometry3DBlend, ParticleLayer, ParticleSnapshot, WorldSnapshot,
+    GEOMETRY3D_INSTANCE_BYTES, Geometry3D, Geometry3DBlend, ParticleLayer, ParticleSnapshot, ShaderMaterialDefinition, WorldSnapshot,
     batch::Placed,
     fx::layout::{SHAPE_QUAD, SHAPE_RIBBON},
     sight::{Ball, View, float, packed},
@@ -103,6 +104,11 @@ impl Draft {
         Self { what, solid, order: if solid { 0 } else { order }, height, born }
     }
 
+    /// What it reads of the picture has to be there: a solid item that reads it is the last of its kind.
+    fn reading(self, reads: bool) -> Self {
+        Self { order: if self.solid { reads.into() } else { self.order }, ..self }
+    }
+
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
         // Solid items the other way round, so that the depth they write saves work.
         let height = if self.solid { other.height.total_cmp(&self.height) } else { self.height.total_cmp(&other.height) };
@@ -138,7 +144,7 @@ impl Painter {
         if world.projected_world_visible {
             drafts.push(Draft { what: What::World, solid: true, order: 0, height: f32::INFINITY, born: 0 });
             self.effects(world, height, &mut drafts);
-            self.meshes(meshes, height, &mut drafts);
+            self.meshes(meshes, &world.shader_materials, height, &mut drafts);
             if view.is_none() {
                 let orders: BTreeSet<i32> = drafts.iter().filter(|draft| !draft.solid).map(|draft| draft.order).chain([0]).collect();
                 picture.orders = Some(orders.into_iter().collect());
@@ -170,7 +176,13 @@ impl Painter {
         }
     }
 
-    fn meshes(&mut self, meshes: &BTreeMap<String, Geometry3D>, height: impl Fn([f32; 3]) -> f32, drafts: &mut Vec<Draft>) {
+    fn meshes(
+        &mut self,
+        meshes: &BTreeMap<String, Geometry3D>,
+        materials: &BTreeMap<String, ShaderMaterialDefinition>,
+        height: impl Fn([f32; 3]) -> f32,
+        drafts: &mut Vec<Draft>,
+    ) {
         // Both are in the order of their ids.
         let mut known = std::mem::take(&mut self.meshes).into_iter().peekable();
         for (id, mesh) in meshes {
@@ -181,7 +193,9 @@ impl Painter {
             });
             if mesh.visible && mesh.copy_count() > 0 {
                 let (blend, order) = (mesh.material.blend, mesh.material.order);
-                drafts.push(Draft::new(What::Mesh(id.clone()), blend, order, height(entry.middle(mesh)), entry.born));
+                let reads =
+                    mesh.material.shader.as_ref().and_then(|shader| materials.get(shader)).is_some_and(|shader| shader.reads_scene());
+                drafts.push(Draft::new(What::Mesh(id.clone()), blend, order, height(entry.middle(mesh)), entry.born).reading(reads));
             }
             self.meshes.push((id, entry));
         }
@@ -306,6 +320,9 @@ mod tests {
             })
             .collect();
         world.load_scene_data(serde_json::from_value(json!({"entities": entities})).unwrap()).unwrap();
+        for (id, material) in table("shader_materials") {
+            world.shader_materials.declare(&id, serde_json::from_value(material).unwrap());
+        }
         world.fx.set_kinds(serde_json::from_value(Value::Object(table("fx_kinds"))).unwrap(), &BTreeMap::new());
         for kind in scene["live"].as_array().into_iter().flatten() {
             world.fx.emit(kind.as_str().unwrap(), &crate::fx::FxInputs { at: Some(Vec3::default()), ..Default::default() }).unwrap();
