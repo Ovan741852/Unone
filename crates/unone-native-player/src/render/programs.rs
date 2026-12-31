@@ -395,16 +395,17 @@ fn camera_2d(x: f32, y: f32, view_height: f32, aspect: f32) -> [f32; 32] {
     m
 }
 
-/// Whether two definitions build the same programs: only uniform values may differ.
+/// Whether two definitions build the same programs: uniform values may differ, and which picture a sampler reads.
 pub(super) fn same_stages(a: &ShaderMaterialDefinition, b: &ShaderMaterialDefinition) -> bool {
     let types = |m: &ShaderMaterialDefinition| -> Vec<(String, std::mem::Discriminant<ShaderUniform>)> {
         m.uniforms.iter().map(|(name, value)| (name.clone(), std::mem::discriminant(value))).collect()
     };
+    let samplers = |m: &ShaderMaterialDefinition| -> Vec<_> { m.samplers.iter().map(|(name, sampler)| (name.clone(), sampler.kind)).collect() };
     a.fragment == b.fragment
         && a.vertex == b.vertex
         && a.attributes == b.attributes
         && a.varyings == b.varyings
-        && a.samplers == b.samplers
+        && samplers(a) == samplers(b)
         && types(a) == types(b)
 }
 
@@ -479,13 +480,19 @@ mod tests {
     }
 
     #[test]
-    fn a_material_builds_again_for_new_stages_but_not_for_new_values() {
-        let material = |fragment: &str, glow: serde_json::Value| -> ShaderMaterialDefinition {
-            serde_json::from_value(serde_json::json!({"fragment": fragment, "uniforms": {"glow": glow}})).unwrap()
+    fn a_material_builds_again_for_new_stages_but_not_for_new_values_or_another_picture() {
+        let whole = |fragment: &str, glow: serde_json::Value, floor: serde_json::Value| -> ShaderMaterialDefinition {
+            let stages = serde_json::json!({"fragment": fragment, "uniforms": {"glow": glow}, "samplers": {"floor": floor}});
+            serde_json::from_value(stages).unwrap()
         };
+        let material = |fragment: &str, glow: serde_json::Value| whole(fragment, glow, serde_json::json!({"source": {"asset": "texture://meadow"}}));
         let first = material("a", 1.into());
         assert!(same_stages(&first, &material("a", 2.into())));
         assert!(!same_stages(&first, &material("b", 1.into())));
         assert!(!same_stages(&first, &material("a", serde_json::json!([1, 2]))));
+        for picture in [serde_json::json!({"source": {"asset": "texture://swamp"}}), serde_json::json!({})] {
+            assert!(same_stages(&first, &whole("a", 1.into(), picture)), "the next map's floor needs no other program");
+        }
+        assert!(!same_stages(&first, &whole("a", 1.into(), serde_json::json!({"type": "int"}))));
     }
 }
