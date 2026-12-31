@@ -8,13 +8,14 @@ export function deviceKind(view = globalThis) {
 }
 
 /**
- * The host data of a start. `say`: what the page around the game adds or knows better: { lang, can: { ... } }.
+ * The host data of a start. How the computer is set up is none of a game's business (presentation-policy.mjs): Windows on "best
+ * performance" asks every page for less motion, and a game that heard it looked broken. `say`: what the page around the game adds or knows better: { lang, can: { ... } }.
  * `newly` is true when it speaks another language than at the last visit: then a language chosen in the game before is out of date.
  */
 export function startHostData(key, say = {}, view = globalThis) {
   const page = {
     device: deviceKind(view), now: Date.now(), zone: -new Date().getTimezoneOffset(),
-    calm: !!view.matchMedia?.('(prefers-reduced-motion: reduce)').matches, ...say,
+    ...say,
   };
   if (page.lang) try {
     const at = `${key}:language`, before = view.localStorage.getItem(at);

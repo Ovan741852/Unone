@@ -27,7 +27,6 @@ The Web player fills the channel `page` by itself:
 | --- | --- |
 | `device` | `"pc"`, `"tablet"` or `"phone"`, by the pointer and the screen |
 | `now`, `zone` | Milliseconds since 1970, and minutes east of UTC |
-| `calm` | The player asked for little motion |
 | `lang` | The language the page wants, when `page()` of `web/player/host.js` returns one |
 | `newly` | `true` when that is another language than at the last visit, so that a language chosen in the game before is out of date. The last one is kept in `localStorage` under `<save key>:language` |
 | `can` | What the site offers, in the game's own words, from `page()` |

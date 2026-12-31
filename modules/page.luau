@@ -6,7 +6,6 @@ export type Facts = {
 	newly: boolean?, -- it was another one at the last visit
 	device: ("pc" | "tablet" | "phone")?,
 	now: number?, zone: number?, -- milliseconds since 1970, and minutes east of UTC
-	calm: boolean?, -- the player asked for little motion
 	can: {[string]: any}, -- what the site offers, in the game's own words
 	host: string, -- whose channels carry what is said later: <host>.locale {lang}, <host>.clock {now, zone}, <host>.controls {keyboard}
 }
