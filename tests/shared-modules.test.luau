@@ -272,4 +272,16 @@ do
 	mouse("down", "touch")
 	run(9)
 	same(calls, before, "a finger has no pointer")
+	-- An App with an older engine: asked once, and never again. Any other refusal is the game's own fault and is heard.
+	local asked, words = 0, "UI_CURSOR_INVALID: unknown declaration field"
+	api.ui.setCursor = function() asked += 1; error(words, 0) end
+	local set = {asset = "texture://hand", cell = 256, columns = 4, wrist = {226, 230}, rest = {0, 14, 12}, gestures = {wave = {cells = {2, 3}, beat = .16, times = 4, swing = .2}}, idle = {"wave"}, after = 6, every = 14}
+	H.setup(set)
+	mouse("move")
+	run(20, function() x += .1 end)
+	H.play("wave")
+	same(asked, 1, "the game goes on without the hand")
+	words = "UI_CURSOR_INVALID: image, positive finite dimensions, or hotspot"
+	H.setup(set)
+	assert(not pcall(run, 1, function() x += .5 end), "a wrong declaration still stops")
 end

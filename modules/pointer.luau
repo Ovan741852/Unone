@@ -47,7 +47,7 @@ local function begin(name)
 	if g.hop then hop(g.hop) end
 end
 function Hand.play(name)
-	if not moves or moves.finger or not moves.x then return end
+	if not moves or moves.finger or moves.refused or not moves.x then return end
 	if moves.still > .35 then begin(name) else
 		moves.wanted, moves.patience = name, 1.6
 		hop(8)
@@ -148,14 +148,19 @@ local function show(api, cell, touch, turn, off, size)
 	end
 	told = now
 	local side = set.cell
-	api.ui.setCursor({
+	-- An App keeps the engine it was built with, and one from before 2026-12-31 refuses these fields: the game goes on without the hand.
+	local shown, why = pcall(api.ui.setCursor, {
 		kind = "image", asset = set.asset, width = side, height = side, filter = "linear", size = now[7],
 		hotspot_x = touch[2], hotspot_y = touch[3], rotation = now[3], scale_x = grow, scale_y = grow, offset_x = now[5], offset_y = now[6],
 		source = {x = cell % set.columns * side, y = cell // set.columns * side, width = side, height = side},
 	})
+	if shown then return end
+	if not string.find(tostring(why), "unknown declaration field", 1, true) then error(why, 0) end
+	moves.refused = true
 end
 function Hand.update(api, dt)
 	local m = moves
+	if m.refused then return end
 	listen(api)
 	if m.finger then return end
 	if dt > 0 then follow(api, dt) end
