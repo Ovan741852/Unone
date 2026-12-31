@@ -38,6 +38,19 @@ test('declared bloom and tone params drive the shared post chain per frame', () 
   assert.equal(f.passes.at(-1).toneMapping, THREE.NoToneMapping);
 });
 
+test('over a smaller world every pass works at its size, and the finished picture is enlarged once', () => {
+  const f = fixture(), sizes = [];
+  const runner = {draw: ctx => { sizes.push([ctx.width, ctx.height, ctx.output?.width]); ctx.fullscreen(new THREE.ShaderMaterial(), ctx.output); }};
+  f.bloom.draw({}, camera, null, frame({fxaa: true, extensions: [{id: 'a', params: {}, runner}, {id: 'b', params: {}, runner}]}), null, .5);
+  const world = f.passes[0].target, last = f.passes.at(-1);
+  assert.deepEqual(sizes, [[world.width, world.height, world.width], [world.width, world.height, world.width]]);
+  assert.equal(f.passes.filter(pass => pass.target === null).length, 1);
+  assert.equal(last.target, null);
+  assert.equal(last.material.uniforms.image.value, f.passes.at(-2).target.texture, 'the screen gets what the last pass drew');
+  f.bloom.draw({}, camera, null, frame({bloom: {on: true, threshold: .5, strength: 1}}), null, .5);
+  assert.ok(f.passes.at(-1).material.uniforms.aoStrength, 'the combine alone fills the screen itself');
+});
+
 test('extension passes chain after the combine and the last one writes the screen', () => {
   const f = fixture(), seen = [];
   const runner = name => ({draw: ctx => { seen.push({name, input: ctx.input, scene: ctx.scene, depth: ctx.depth, inverseProjection: ctx.inverseProjection, output: ctx.output, params: ctx.params}); ctx.fullscreen(new THREE.ShaderMaterial(), ctx.output); }});

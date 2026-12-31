@@ -29,6 +29,8 @@ import {DRAW_COMPLETED,DRAW_SKIPPED} from '../shared/player-completion.mjs';
 import {normalizeAntialias,normalizeWebglDesynchronized} from '../shared/renderer-selection.mjs';
 
 const NO_IMAGES={loading:[],failed:[]};
+// How small a 3D world of a game that says nothing about it may become while the GPU cannot keep up.
+const UNSAID_LEAST=.625;
 
 // What a caller asked for, refused here where it cannot be had: before the canvas is touched.
 function readOptions(options){
@@ -188,15 +190,22 @@ function createFrame({renderer,backend,bloom,passes,effects,profile,view,assets,
   // `overlaid`: projected batches composite after the world, so they cannot follow an active post-processing pass.
   function pipelineOf(world,overlaid){
     const pipeline=world.render_pipeline?passes.frame(world.render_pipeline):null;
-    // A game's own scale leaves every point a pixel: a phone's two to a point can do with fewer, a monitor's one cannot.
-    if(pipeline)pipeline.scale=world.camera3d?Math.max(pipeline.scale,Math.min(1,1/(renderer.getPixelRatio?.()??1))):1;
     if(overlaid&&bloom?.active(pipeline))throw Error('PROJECTED_POSTPROCESSING_UNSUPPORTED: disable Bloom or hide normal world3D');
     if(pipeline&&!bloom)throw Error('RENDER_PIPELINE_BACKEND_UNSUPPORTED: render_pipeline needs the official WebGL renderer');
     return pipeline;
   }
 
-  function submitWorld(world,camera,visible,pipeline){
-    const rect=world.camera3d?.rect,area=view.area(rect,pipeline?.scale);
+  // How large the world is drawn, of the canvas. Projected batches need its depth at full size, and a rectangle has a share already.
+  function shareOf(world,pipeline,overlaid){
+    if(!bloom||!world.camera3d||world.camera3d.rect||overlaid)return 1;
+    // A game's own scale leaves every point a pixel: a phone's two to a point can do with fewer, a monitor's one cannot.
+    const most=Math.max(pipeline?.scale??1,Math.min(1,1/(renderer.getPixelRatio?.()??1)));
+    // A checked raster is compared dot by dot.
+    return bloom.paced(wanted.checked?most:Math.min(pipeline?.least??UNSAID_LEAST,most),most);
+  }
+
+  function submitWorld(world,camera,visible,pipeline,share){
+    const rect=world.camera3d?.rect,area=view.area(rect,share);
     worldScene.aim(world,area);
     if(visible&&area)imageFit.world(view.scene,camera,area.width,area.height);
     const overlay=visible&&effects?()=>{effects.draw(world,camera);renderer.resetState();}:null;
@@ -206,11 +215,11 @@ function createFrame({renderer,backend,bloom,passes,effects,profile,view,assets,
         if(bloom?.active(pipeline)||pipeline&&!pipeline.scene)throw Error('CAMERA_RECT_UNSUPPORTED: a camera rect cannot combine with bloom, tone mapping or render pipeline passes yet');
         view.drawInRect(rect,plain);
       }
-      else if(bloom)bloom.draw(view.scene,camera,overlay,pipeline,world.camera3d?view.lookFrom:null);
+      else if(bloom)bloom.draw(view.scene,camera,overlay,pipeline,world.camera3d?view.lookFrom:null,share);
       else plain();
     });
     over.worldSubmitted();
-    const output=rect?null:bloom?.worldTarget(pipeline)??null;
+    const output=rect?null:bloom?.worldTarget(pipeline,share)??null;
     worldScene.prepareMeshPrograms(world,pipeline&&bloom?[output?null:bloom.postTarget,output]:[output]);
   }
 
@@ -243,8 +252,8 @@ function createFrame({renderer,backend,bloom,passes,effects,profile,view,assets,
     if(projected.frames)profile?.mark('frame_resource_prepare');
     if(!prepared)return finish('pending_frame_resources',DRAW_SKIPPED.frame_resources_pending);
     projected.assertNoGpuError('official.prepare');
-    const pipeline=pipelineOf(world,entries.length>0&&visible);
-    submitWorld(world,camera,visible,pipeline);
+    const overlaid=entries.length>0&&visible,pipeline=pipelineOf(world,overlaid);
+    submitWorld(world,camera,visible,pipeline,shareOf(world,pipeline,overlaid));
     projected.assertNoGpuError('official.ordinary-render');
     profile?.mark('ordinary_render_submit');
     if(projected.frames||!pipeline||pipeline.projected){

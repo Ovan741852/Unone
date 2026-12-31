@@ -19,7 +19,7 @@ test('preparation visits screen and the already-owned world target without drawi
  const f=fixture();try{
   const count=f.targets.length,visited=[];
   f.bloom.withWorldPreparationTargets(()=>visited.push(f.state()));
-  assert.equal(count,5);assert.equal(f.targets.length,count,'preparation must not allocate an extra target');
+  assert.equal(count,6);assert.equal(f.targets.length,count,'preparation must not allocate an extra target');
   assert.deepEqual(visited,[[null,0,0],[f.targets[0],0,0]]);
   assert.deepEqual(f.state(),[f.prior,4,2]);assert.equal(f.renders(),0);
  }finally{f.close();}

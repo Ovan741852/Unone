@@ -1,4 +1,6 @@
 import {createBloomTimer} from './bloom-timer.js';
+import {createWorldPace} from './world-pace.js';
+import {createSmallerCanvas} from './smaller-canvas.js';
 // Engine-defined pass kinds (render_pipeline.rs BUILTIN_RENDER_PASSES); any
 // other declared kind is a host extension.
 export const BUILTIN_PASSES=new Set(['scene','ao','fog','bloom','tonemap','grade','vignette','fxaa','projected','ui']);
@@ -70,6 +72,10 @@ const COMBINE=`uniform sampler2D image,bloom,depthImage;uniform float strength,a
    }
    #include <colorspace_fragment>
   }`;
+// The finished picture of a smaller world, brought to the screen.
+const ENLARGE=`uniform sampler2D image;varying vec2 vUv;void main(){gl_FragColor=vec4(texture2D(image,vUv).rgb,1.);
+   #include <colorspace_fragment>
+  }`;
 // FXAA over the graded image. Luma uses an approximate gamma so edges are
 // found as people see them; the input itself stays linear.
 const FXAA=`uniform sampler2D image;uniform vec2 pixels;varying vec2 vUv;
@@ -98,11 +104,12 @@ function createPassTargets(THREE,hdr){
   let width=0,height=0,share=1,releases=0;
   return {base,a,b,chain,
     get width(){return width;},get height(){return height;},get releases(){return releases;},
-    // The world may be smaller than the picture (the scene pass's scale); the last pass that reads it brings it there.
+    // The world may be smaller than the picture (the scene pass's scale). What follows works at the world's size, and the
+    // last to read it brings it to the screen.
     fit(w,h,scale){
       if(width===w&&height===h&&share===scale)return;
       width=w;height=h;share=scale;base.setSize(Math.max(1,Math.round(width*scale)),Math.max(1,Math.round(height*scale)));
-      a.setSize(Math.max(1,Math.ceil(base.width/4)),Math.max(1,Math.ceil(base.height/4)));b.setSize(a.width,a.height);chain[0].setSize(width,height);chain[1].setSize(width,height);
+      a.setSize(Math.max(1,Math.ceil(base.width/4)),Math.max(1,Math.ceil(base.height/4)));b.setSize(a.width,a.height);chain[0].setSize(base.width,base.height);chain[1].setSize(base.width,base.height);
     },
     // Presentation can disable every post-processing pass for a scene (for
     // example a UI-only town) and enable it again later. Reset to 1x1 rather
@@ -124,7 +131,7 @@ function createPassTargets(THREE,hdr){
 // Quarter-resolution separable Bloom. GPU timers are asynchronous and never stall.
 export function createBloom(THREE,renderer,settings) {
   const postprocessing=normalizePostProcessing(settings);
-  const gl=renderer.getContext(),timer=createBloomTimer(gl,renderer.domElement??gl.canvas);
+  const gl=renderer.getContext(),pace=createWorldPace(),timer=createBloomTimer(gl,renderer.domElement??gl.canvas,pace.took);
   let enabled=true, aoEnabled=false,disposed=false,lastPipeline=null;
   const hdr=Boolean(gl.getExtension('EXT_color_buffer_float'));
   const targets=createPassTargets(THREE,hdr),{base,a,b,chain}=targets;
@@ -136,10 +143,11 @@ export function createBloom(THREE,renderer,settings) {
     fogMode:{value:0},fogColor:{value:new THREE.Color()},fogDensity:{value:.02},fogStart:{value:0},fogEnd:{value:100},
     gradeOn:{value:false},saturation:{value:1},contrast:{value:1},brightness:{value:1},tint:{value:new THREE.Color(1,1,1)},
     vignetteStrength:{value:0},vignetteRadius:{value:.6},vignetteSoftness:{value:.6},vignetteColor:{value:new THREE.Color(0,0,0)}});
-  const fxaa=material(FXAA,{image:{value:null},pixels:{value:new THREE.Vector2()}});
+  const fxaa=material(FXAA,{image:{value:null},pixels:{value:new THREE.Vector2()}}),enlarge=material(ENLARGE,{image:{value:null}});
   combine.toneMapped=postprocessing!==null;
   const quad=new THREE.Mesh(new THREE.PlaneGeometry(2,2),bright);scene.add(quad);
   const pass=(mat,destination)=>{quad.material=mat;renderer.setRenderTarget(destination);renderer.render(scene,camera);};
+  const small=createSmallerCanvas(THREE,renderer,{material,pass});
   const configuredTone=postprocessing?{mode:postprocessing.toneMapping,exposure:postprocessing.exposure}:null;
   // A declared pipeline switches tone mapping per frame; the shader is rebuilt
   // only when it actually toggles.
@@ -160,7 +168,7 @@ export function createBloom(THREE,renderer,settings) {
   // last one writes the screen. They get a full-screen helper and their params.
   function active(pipeline){
     const bloomOn=pipeline?pipeline.bloom.on:enabled,aoOn=pipeline?pipeline.ao.on:aoEnabled,tone=pipeline?pipeline.tone:configuredTone;
-    return Boolean(bloomOn||aoOn||tone||pipeline?.fog?.on||pipeline?.grade?.on||pipeline?.vignette?.on||pipeline?.fxaa||pipeline?.scale<1||(pipeline?.extensions??[]).length);
+    return Boolean(bloomOn||aoOn||tone||pipeline?.fog?.on||pipeline?.grade?.on||pipeline?.vignette?.on||pipeline?.fxaa||(pipeline?.extensions??[]).length);
   }
   // Fog, grade and vignette uniforms for this frame; off without a pipeline.
   function setLook(pipeline){
@@ -172,14 +180,14 @@ export function createBloom(THREE,renderer,settings) {
     u.vignetteStrength.value=vignette?.on?vignette.strength:0;
     if(vignette?.on){u.vignetteRadius.value=vignette.radius;u.vignetteSoftness.value=vignette.softness;u.vignetteColor.value.set(vignette.color);}
   }
-  // first: the chain target holding the image the first extension reads. They also get the picture as the scene pass drew it, the
+  // first: the chain target holding the image the first extension reads; toScreen: whether the last writes the screen. They also get the picture as the scene pass drew it, the
   // world's depth, and what turns a depth back into a place before the camera. view(look,destination) draws the world as the scene pass
   // does, but through another camera, into a target of the pass's own, and gives that camera's inverse projection.
-  function extensions(list,first,worldScene,lookFrom) {
+  function extensions(list,first,toScreen,worldScene,lookFrom) {
     const view=lookFrom?(look,destination)=>{const camera=lookFrom(look);renderer.setRenderTarget(destination);renderer.render(worldScene,camera);return camera.projectionMatrixInverse;}:null;
     for(let index=0;index<list.length;index++){
-      const input=chain[(first+index)%2],output=index===list.length-1?null:chain[(first+index+1)%2];
-      list[index].runner.draw({THREE,renderer,input:input.texture,scene:base.texture,depth:base.depthTexture,inverseProjection:combine.uniforms.inverseProjection.value,output,width:targets.width,height:targets.height,view,params:list[index].params,fullscreen:(material,destination)=>pass(material,destination)});
+      const input=chain[(first+index)%2],output=toScreen&&index===list.length-1?null:chain[(first+index+1)%2];
+      list[index].runner.draw({THREE,renderer,input:input.texture,scene:base.texture,depth:base.depthTexture,inverseProjection:combine.uniforms.inverseProjection.value,output,width:base.width,height:base.height,view,params:list[index].params,fullscreen:(material,destination)=>pass(material,destination)});
     }
   }
   return {
@@ -197,19 +205,22 @@ export function createBloom(THREE,renderer,settings) {
       }finally{renderer.setRenderTarget(previous,face,mip);}
     },
     // Where draw() renders the world with this pipeline: null is the canvas.
-    // Where the world is drawn: postTarget while any post-processing pass runs, otherwise the canvas.
-    worldTarget(pipeline){return active(pipeline)?base:null;},postTarget:base,
-    contextLost(retire){targets.contextLost(retire);retire(bright);retire(blur);retire(combine);retire(fxaa);retire(quad.geometry);},
+    // Where the world is drawn: postTarget while any post-processing pass runs, otherwise the canvas or, smaller, a target like it.
+    worldTarget(pipeline,share=1){return active(pipeline)?base:share<1?small.target:null;},postTarget:base,
+    contextLost(retire){targets.contextLost(retire);retire(bright);retire(blur);retire(combine);retire(fxaa);retire(enlarge);small.contextLost(retire);retire(quad.geometry);},
     resetMeasurements(){timer.reset();},
     setEnabled(value){enabled=Boolean(value);},
     setAO(value){aoEnabled=Boolean(value);},
     get enabled(){return enabled;},
+    // The scale to draw a world at between the least and the most the game allows, by how the GPU keeps up.
+    paced(least,most){return pace.scale(least,most);},
     // pipeline: per-frame settings from a declared render pipeline (ADR 0048).
     // Without it the creation settings and setEnabled/setAO apply as before.
     // Whether a draw would run any post-processing pass at all.
     active(pipeline){return active(pipeline);},
     // lookFrom: a camera from a look, for the passes that draw the world once more (null where the world has no camera of its own).
-    draw(worldScene,worldCamera,overlay,pipeline,lookFrom=null) {
+    // share: how large the world is drawn, of the canvas.
+    draw(worldScene,worldCamera,overlay,pipeline,lookFrom=null,share=pipeline?.scale??1) {
       if(disposed)throw Error('POSTPROCESSING_DISPOSED');
       const bloomOn=pipeline?pipeline.bloom.on:enabled,aoOn=pipeline?pipeline.ao.on:aoEnabled;
       const tone=pipeline?pipeline.tone:configuredTone,post=pipeline?.extensions??[];
@@ -217,9 +228,9 @@ export function createBloom(THREE,renderer,settings) {
       lastPipeline=pipeline?pipeline.ids:null;
       const query=timer.begin(bloomMeasurementMode(bloomOn,aoOn));
       try{
+      const size=renderer.getDrawingBufferSize(new THREE.Vector2());
       if(active(pipeline)) {
-        const size=renderer.getDrawingBufferSize(new THREE.Vector2());
-        targets.fit(Math.max(1,size.x),Math.max(1,size.y),pipeline?.scale??1);
+        small.release();targets.fit(Math.max(1,size.x),Math.max(1,size.y),share);
         renderer.setRenderTarget(base);world();
         combine.uniforms.inverseProjection.value=worldCamera.projectionMatrixInverse;
         combine.uniforms.pixels.value.set(1/base.width,1/base.height);
@@ -232,25 +243,28 @@ export function createBloom(THREE,renderer,settings) {
           blur.uniforms.image.value=a.texture;blur.uniforms.direction.value.set(1/a.width,0);pass(blur,b);
           blur.uniforms.image.value=b.texture;blur.uniforms.direction.value.set(0,1/a.height);pass(blur,a);
         }
-        const antialias=Boolean(pipeline?.fxaa);
-        output(tone,antialias||post.length?chain[0]:null);
+        // A smaller world's costly passes stay at its size; the first alone may as well fill the screen.
+        const antialias=Boolean(pipeline?.fxaa),after=(antialias?1:0)+post.length,enlarged=share<1&&(after>0||aoOn);
+        output(tone,after||enlarged?chain[0]:null);
         if(antialias){
-          fxaa.uniforms.image.value=chain[0].texture;fxaa.uniforms.pixels.value.set(1/targets.width,1/targets.height);
-          pass(fxaa,post.length?chain[1]:null);
+          fxaa.uniforms.image.value=chain[0].texture;fxaa.uniforms.pixels.value.set(1/base.width,1/base.height);
+          pass(fxaa,post.length||enlarged?chain[1]:null);
         }
-        if(post.length)extensions(post,antialias?1:0,worldScene,lookFrom);
-      } else {targets.release();renderer.setRenderTarget(null);world();}
+        if(post.length)extensions(post,antialias?1:0,!enlarged,worldScene,lookFrom);
+        if(enlarged){enlarge.uniforms.image.value=chain[after%2].texture;pass(enlarge,null);}
+      } else if(share<1){targets.release();small.draw(world,size.x,size.y,share);}
+      else {targets.release();small.release();renderer.setRenderTarget(null);world();}
       }finally{timer.end(query);}
     },
     metrics(){
       const timing=timer.metrics(),gpu=timing.samples;
-      return {render_pipeline:lastPipeline,bloom:enabled,ao:aoEnabled,ao_method:'depth-ssao-12',postprocessing:postprocessing?{...postprocessing}:null,output_pipeline:postprocessing?'linear-tone-srgb':'legacy',bloom_resolution:[a.width,a.height],postprocess_target_size:[targets.width,targets.height],scene_target_size:[targets.width&&base.width,targets.height&&base.height],postprocess_target_releases:targets.releases,hdr,gpu_timer_available:timing.available,gpu_timer_context:timing.context,gpu_on:gpu.bloom_on_ao_off,gpu_off:gpu.bloom_off_ao_off,gpu_ao_only:gpu.bloom_off_ao_on,gpu_bloom_with_ao:gpu.bloom_on_ao_on,gpu_samples_by_mode:gpu,gpu_comparison:{gpu_on_off_same_ao_only:true,active_mode:bloomMeasurementMode(enabled,aoEnabled)}};
+      return {render_pipeline:lastPipeline,bloom:enabled,ao:aoEnabled,ao_method:'depth-ssao-12',postprocessing:postprocessing?{...postprocessing}:null,output_pipeline:postprocessing?'linear-tone-srgb':'legacy',bloom_resolution:[a.width,a.height],postprocess_target_size:[targets.width,targets.height],scene_target_size:small.size??[targets.width&&base.width,targets.height&&base.height],postprocess_target_releases:targets.releases,hdr,gpu_timer_available:timing.available,gpu_timer_context:timing.context,gpu_on:gpu.bloom_on_ao_off,gpu_off:gpu.bloom_off_ao_off,gpu_ao_only:gpu.bloom_off_ao_on,gpu_bloom_with_ao:gpu.bloom_on_ao_on,gpu_samples_by_mode:gpu,gpu_comparison:{gpu_on_off_same_ao_only:true,active_mode:bloomMeasurementMode(enabled,aoEnabled)}};
     },
     dispose(){
       if(disposed)return;disposed=true;
       timer.dispose();
       targets.dispose();
-      bright.dispose();blur.dispose();combine.dispose();fxaa.dispose();quad.geometry.dispose();scene.remove(quad);
+      bright.dispose();blur.dispose();combine.dispose();fxaa.dispose();enlarge.dispose();small.dispose();quad.geometry.dispose();scene.remove(quad);
     },
   };
 }

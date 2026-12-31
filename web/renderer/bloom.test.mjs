@@ -57,14 +57,37 @@ test('overlay state changes apply next frame without relabelling the in-flight G
 
 test('a scaled scene pass draws a smaller world, and only its last reader fills the canvas',()=>{
   const f=fixture({timerAvailable:false,size:[800,400]}),camera=new THREE.PerspectiveCamera(),off={on:false};
-  const frame=scale=>({ids:['scene','ui'],scene:true,scale,ao:off,fog:off,bloom:off,grade:off,vignette:off,tone:null,fxaa:false});
-  assert.equal(f.bloom.active(frame(1)),false);assert.equal(f.bloom.active(frame(.75)),true);
-  f.bloom.draw({},camera,undefined,frame(.75));
+  const frame=(scale,grade=off)=>({ids:['scene','ui'],scene:true,scale,ao:off,fog:off,bloom:off,grade,vignette:off,tone:null,fxaa:false});
+  const tinted={on:true,saturation:1,contrast:1,brightness:1,tint:'#ffffff'};
+  assert.equal(f.bloom.active(frame(.75)),false,'a scale is no pass');
+  f.bloom.draw({},camera,undefined,frame(.75,tinted));
   assert.deepEqual(f.bloom.metrics().scene_target_size,[600,300]);
   assert.deepEqual(f.draws.at(-1).uniforms.pixels.value.toArray(),[1/600,1/300]);
-  f.bloom.draw({},camera,undefined,frame(.5));
+  f.bloom.draw({},camera,undefined,frame(.5,tinted));
   assert.deepEqual(f.bloom.metrics().scene_target_size,[400,200]);
   const before=f.draws.length;f.bloom.draw({},camera,undefined,frame(1));assert.equal(f.draws.length-before,1);
+  assert.deepEqual(f.bloom.metrics().scene_target_size,[0,0],'the canvas itself');
+});
+test('a smaller world without a pass is drawn as the canvas would have it, then enlarged',()=>{
+  const f=fixture({timerAvailable:false,size:[800,400]}),camera=new THREE.PerspectiveCamera(),went=[];
+  f.bloom.setEnabled(false);f.renderer.setRenderTarget=target=>went.push(target);
+  f.bloom.draw({},camera,undefined,null,null,.75);
+  const [small,screen]=went;assert.equal(went.length,2);assert.equal(screen,null);
+  assert.equal(small,f.bloom.worldTarget(null,.75));assert.deepEqual([small.width,small.height],[600,300]);
+  assert.equal(small.isXRRenderTarget,true,'three encodes and blends in it as on the canvas');
+  assert.doesNotMatch(f.draws.at(-1).fragmentShader,/colorspace_fragment/,'it is encoded already');
+  assert.deepEqual(f.bloom.metrics().scene_target_size,[600,300]);
+  f.bloom.draw({},camera);assert.deepEqual([went.at(-1),small.width],[null,1],'at full size it is let go of');
+});
+
+test('a GPU that cannot keep up is given a smaller world, as small as the game allows',()=>{
+  const f=fixture({size:[800,400]}),camera=new THREE.PerspectiveCamera(),off={on:false};f.ready();
+  // The fixture's n-th query took n ms: from the sixteenth on every frame is late.
+  const draw=(least,most)=>{const scale=f.bloom.paced(least,most);f.bloom.draw({},camera,undefined,{ids:['scene','ui'],scene:true,scale,ao:off,fog:off,bloom:off,grade:off,vignette:off,tone:null,fxaa:false});return scale;};
+  assert.equal(draw(.5,1),1);assert.deepEqual(f.bloom.metrics().scene_target_size,[0,0]);
+  for(let frame=0;frame<200;frame++)draw(.5,1);
+  assert.equal(draw(.5,1),.5);assert.deepEqual(f.bloom.metrics().scene_target_size,[400,200]);
+  assert.equal(draw(1,1),1,'a game that allows one size has that');
 });
 
 test('postprocessing rejects unknown, nonfinite and out-of-range settings before GPU allocation',async()=>{

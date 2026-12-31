@@ -29,8 +29,9 @@ export function createRenderPasses(THREE,renderer,kinds={}){
       return {
         ids:passes.filter(pass=>pass.enabled).map(pass=>pass.id),
         scene:on(find('scene')),
-        // How large a 3D world is drawn, of the canvas.
-        scale:number(find('scene'),'scale',1),
+        // How large a 3D world is drawn, of the canvas, and how small it may become while the GPU cannot keep up (null: the game
+        // says nothing of either).
+        scale:number(find('scene'),'scale',1),least:number(find('scene'),'min_scale',number(find('scene'),'scale',null)),
         ao:{on:on(ao),strength:number(ao,'strength',1.7)},
         fog:{on:on(fog),mode:text(fog,'mode','exp2'),color:text(fog,'color','#c8d0dc'),density:number(fog,'density',.02),start:number(fog,'start',0),end:number(fog,'end',100)},
         bloom:{on:on(glow),threshold:number(glow,'threshold',.55),strength:number(glow,'strength',.75)},

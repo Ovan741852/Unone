@@ -1,6 +1,6 @@
 const modes=['bloom_on_ao_off','bloom_off_ao_off','bloom_on_ao_on','bloom_off_ao_on'];
-// Extension enabling and query objects belong to one WebGL context epoch.
-export function createBloomTimer(gl,canvas){
+// Extension enabling and query objects belong to one WebGL context epoch. `took` hears how long every timed frame was.
+export function createBloomTimer(gl,canvas,took=()=>{}){
  let extension=gl.getExtension('EXT_disjoint_timer_query_webgl2'),epoch=1,lost=false,disposed=false,active=null;
  const pending=[],samples=Object.fromEntries(modes.map(mode=>[mode,[]]));
  const rawLost=()=>gl.isContextLost?.()===true;
@@ -20,7 +20,7 @@ export function createBloomTimer(gl,canvas){
   }
   while(pending.length&&gl.getQueryParameter(pending[0].query,gl.QUERY_RESULT_AVAILABLE)){
    const item=pending.shift(),ms=gl.getQueryParameter(item.query,gl.QUERY_RESULT)/1e6;
-   gl.deleteQuery(item.query);const bucket=samples[item.mode];bucket.push(ms);if(bucket.length>240)bucket.shift();
+   gl.deleteQuery(item.query);const bucket=samples[item.mode];bucket.push(ms);if(bucket.length>240)bucket.shift();took(ms);
   }
  }
  function begin(mode){

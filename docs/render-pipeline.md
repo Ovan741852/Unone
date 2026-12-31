@@ -72,8 +72,19 @@ same value makes a phone's world smaller and leaves it as it is on a monitor
 with one pixel to a point. `min_scale` lets a player go down to that while its
 GPU cannot keep up 60 frames a second, on any screen, and back up once there is room. It
 changes the size at most about once a second and never touches the simulation.
-Only a native player whose GPU can time its frames does so; any other, the Web
-too, stays at `scale`.
+A player does so where its GPU can time its frames: the App on most devices, a
+browser where it has `EXT_disjoint_timer_query_webgl2` (Chrome and Edge on a
+computer; not Safari). Any other stays at `scale`.
+
+A game that gives neither, or has no pipeline at all, leaves it to the browser
+player: a 3D world becomes smaller there only while the GPU cannot keep up, and
+never under 0.625. Set `min_scale` to allow another size; `"min_scale": 1` keeps
+every pixel.
+
+The other passes work at the world's size too, extensions included; the finished
+picture is enlarged once. A world without a pass is blended just as on the
+canvas, so it looks the same at every size, but loses the canvas's antialiasing
+while it is smaller.
 
 Both can change while the game plays (`api.render.setPass("world", {params =
 {scale = 0.75}})`), for instance from a graphics setting; every new size makes
@@ -112,7 +123,7 @@ export function createPass({THREE, renderer, id, params}) {
 ```
 
 `depth` is the depth texture of the world as the `scene` pass drew it, as large
-as `scene` (smaller than `width` by `height` with a `scale`), and `inverseProjection` the matrix from clip space back to
+as `scene` and as the picture the passes work on, `width` by `height`, and `inverseProjection` the matrix from clip space back to
 the camera's: with them a pass can draw outlines or blur by distance. What does
 not write depth (particles, transparent sprites) is not in it.
 
