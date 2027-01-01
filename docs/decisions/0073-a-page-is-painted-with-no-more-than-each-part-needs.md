@@ -1,4 +1,4 @@
-# 0071: A page is painted with no more than each part needs
+# 0073: A page is painted with no more than each part needs
 
 Status: implemented in the native player (`ui.wgsl`, `ui/paints.rs`, `ui/runs.rs`, `bloom.wgsl`,
 `render/clock.rs`, `render/pace.rs`). The Web player's pages are drawn by the browser.
