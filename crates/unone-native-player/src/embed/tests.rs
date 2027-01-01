@@ -85,3 +85,25 @@ fn gpu_a_game_back_from_the_background_still_has_its_pictures() {
     drop(player);
     let _ = std::fs::remove_dir_all(base);
 }
+
+#[test]
+#[ignore = "requires a native GPU; run explicitly on a verified host"]
+fn gpu_a_host_can_ask_what_the_game_takes() {
+    let base = package();
+    let mut player = EmbeddedPlayer::start(window(), SIZE, 1., &base, &base.join("data")).unwrap();
+    play(&mut player, 3);
+    let mut load = || {
+        let text = crate::embed::unone_player_load(&mut player);
+        assert!(!text.is_null());
+        let load: serde_json::Value = serde_json::from_slice(unsafe { std::ffi::CStr::from_ptr(text) }.to_bytes()).unwrap();
+        unsafe { crate::embed::unone_player_free_string(text) };
+        play(&mut player, 24);
+        load
+    };
+    assert!(load()["gpu_ms"].is_null(), "nobody asked before");
+    let second = load();
+    assert!(second["gpu_ms_most"].as_f64() >= second["gpu_ms"].as_f64() && second["gpu_ms"].as_f64() > Some(0.), "{second}");
+    assert!(second["script_bytes"].as_u64() > Some(0) && second["draws"].is_u64(), "{second}");
+    drop(player);
+    let _ = std::fs::remove_dir_all(base);
+}

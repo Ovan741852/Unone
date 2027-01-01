@@ -76,15 +76,17 @@ A player does so where its GPU can time its frames: the App on most devices, a
 browser where it has `EXT_disjoint_timer_query_webgl2` (Chrome and Edge on a
 computer; not Safari). Any other stays at `scale`.
 
-A game that gives neither, or has no pipeline at all, leaves it to the browser
-player: a 3D world becomes smaller there only while the GPU cannot keep up, and
-never under 0.625. Set `min_scale` to allow another size; `"min_scale": 1` keeps
-every pixel.
+A game that gives neither, or has no pipeline at all, leaves it to the player,
+the App's as much as the browser's: a 3D world becomes smaller only while the GPU
+cannot keep up, and never under 0.625. Set `min_scale` to allow another size;
+`"min_scale": 1` keeps every pixel. Recorded runs and captures, which are
+compared, keep it too.
 
 The other passes work at the world's size too, extensions included; the finished
 picture is enlarged once. A world without a pass is blended just as on the
 canvas, so it looks the same at every size, but loses the canvas's antialiasing
-while it is smaller.
+while it is smaller. The native player keeps its own antialiasing, and builds what
+brings a smaller world to the screen beside the frames, before it needs it.
 
 Both can change while the game plays (`api.render.setPass("world", {params =
 {scale = 0.75}})`), for instance from a graphics setting; every new size makes

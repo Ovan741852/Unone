@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, io::Write, time::{Duration, Instant}};
 
 use serde_json::{Value, json};
 
-use crate::{Settings, describe::{NATIVE_RENDERER, READY_CONTRACT}, render::Renderer};
+use crate::{Settings, describe::{NATIVE_RENDERER, READY_CONTRACT}, frame_log::gpu_bytes, process_memory::held, render::Renderer};
 
 /// Samples a report keeps of each timing. Bounded, so a player that runs
 /// for hours keeps the most recent ones.
@@ -71,13 +71,15 @@ pub(crate) struct Telemetry {
     measured_ms: f64,
     /// The whole GPU time of the last frame that told it.
     gpu_ms: Option<f64>,
+    /// How many frames told it since `load`, their sum and the longest.
+    gpu_lately: (u32, f64, f64),
     samples: Samples,
 }
 
 impl Telemetry {
     /// A run that began at `boot`.
     pub(crate) fn new(boot: Instant, warmup: u64) -> Self {
-        Self { boot, boot_ms: 0., drawn: 0, warmup, first_frame: None, measured_ms: 0., gpu_ms: None, samples: Default::default() }
+        Self { boot, boot_ms: 0., drawn: 0, warmup, first_frame: None, measured_ms: 0., gpu_ms: None, gpu_lately: (0, 0., 0.), samples: Default::default() }
     }
 
     /// The game can be played from now on.
@@ -129,6 +131,10 @@ impl Telemetry {
         }
         for frame in renderer.gpu_times() {
             self.gpu_ms = frame.get("frame").copied();
+            if let Some(took) = self.gpu_ms {
+                let (frames, sum, most) = self.gpu_lately;
+                self.gpu_lately = (frames + 1, sum + took, took.max(most));
+            }
             for (pass, took) in frame {
                 self.samples.gpu_passes.entry(pass).or_default().push(took);
             }
@@ -136,6 +142,23 @@ impl Telemetry {
         self.measured_ms += ms(elapsed);
         self.samples.interval.push(ms(elapsed));
         self.samples.render_submit.push(ms(submitting.elapsed()));
+    }
+
+    /// What the game asks of the device: the GPU's time for a frame since this was asked last, as far as frames are timed,
+    /// and what there is now. None for what this system does not tell.
+    #[cfg(any(embedded, test))]
+    pub(crate) fn load(&mut self, heap: usize, renderer: &Renderer) -> Value {
+        let (frames, sum, most) = std::mem::take(&mut self.gpu_lately);
+        let told = frames > 0;
+        json!({
+            "gpu_ms": told.then(|| sum / f64::from(frames)),
+            "gpu_ms_most": told.then_some(most),
+            "draws": renderer.counts().draws,
+            "world_share": renderer.world_share(),
+            "script_bytes": heap,
+            "picture_and_buffer_bytes": gpu_bytes(),
+            "process_bytes": held(),
+        })
     }
 
     /// Whether a run with a frame or time limit has measured what it was asked to.

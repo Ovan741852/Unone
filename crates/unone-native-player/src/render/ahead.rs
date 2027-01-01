@@ -127,9 +127,9 @@ mod building {
             if for_all {
                 crate::startup::build(&device.device, VIEW_FORMAT); // every player begins with it
             }
-            if bright.is_some() {
+            if bright.is_some() || for_all {
                 // The post chain's do not depend on what the game shows: built while it starts. Without a thread to spare
-                // the player builds them.
+                // the player builds them. Any game may come to need them for a smaller world.
                 let build = move || drop(device.programs.post(&device.device, format, VIEW_FORMAT));
                 let _ = std::thread::Builder::new().name("unone-program".into()).spawn(build);
             }

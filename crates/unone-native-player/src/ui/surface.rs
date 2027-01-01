@@ -4,8 +4,8 @@
 //! order, one instanced call per run on the same texture.
 use unone_engine::{UiCursor, UiNode, UiTree};
 
-use super::{by_line::by_line, ensure_images_supported, kept_batches::{written_out, Contents}, leaves, letters::Letters, looks::{live_leaves, shows, Live, Look, Tiled}, pictures::{self, Pictures, Shown}, pointer::{Canvas, Pointer}, quads::{shape, tile_pipeline, Instance, Sheets, INSTANCE_BYTES}, raster::Rasterizer, tiles::Tiles};
-use crate::{Package, R, beside::Allowance, gpu_code::GpuDevice};
+use super::{by_line::by_line, ensure_images_supported, kept_batches::{written_out, Contents}, leaves, letters::Letters, looks::{live_leaves, shows, Live, Look, Tiled}, pictures::{self, Pictures, Shown}, pointer::{Canvas, Pointer}, quads::{shape, tile_pipeline, Instance, Sheets, INSTANCE_BYTES}, raster::Rasterizer, tiles::{Tiles, Workshop}};
+use crate::{render::memory::kept, Package, R, beside::Allowance, gpu_code::GpuDevice};
 
 /// A leaf by its place in the tree, and each quad of it with what it samples (nothing for a coloured box).
 type Drawn = (usize, Vec<(Option<Source>, Instance)>);
@@ -146,6 +146,15 @@ impl Surface {
         self.pictures.held().chain(self.tiles.textures()).chain(self.letters.textures())
     }
 
+    pub(crate) fn picture_memory(&self) -> serde_json::Value {
+        serde_json::json!({
+            "page_pictures": kept(self.pictures.held()),
+            "page_tiles": kept(self.tiles.textures()),
+            "page_tiles_atlas": self.tiles.room(),
+            "letters": kept(self.letters.textures()),
+        })
+    }
+
     pub(crate) fn stop_decoding(&mut self) {
         self.pictures.stop_decoding();
     }
@@ -251,7 +260,7 @@ impl Surface {
         };
         drawn.extend(words.into_iter().map(|(index, letters)| (index, letters.into_iter().map(|letter| (Some(Source::Letters), letter)).collect())));
         drawn.sort_by_key(|(index, _)| *index);
-        self.upload_bytes += self.tiles.raster(device, queue, &self.sheets, &self.raster, &live, size)?;
+        self.upload_bytes += self.tiles.raster(Workshop { device, queue, sheets: &self.sheets }, &self.raster, &live, size)?;
         let data = self.instances_and_runs(live, drawn, size);
         self.upload_instances(device, queue, &data);
         Ok(())
@@ -386,6 +395,25 @@ mod tests {
             surface.prepare(&device, &queue, Some(&tree([0., 1., 0., 1.], 12)), &Contents::new(), 1000, 500, &package).unwrap();
             assert!(surface.upload_bytes() < 100_000, "only the label and the mover raster again, not the whole atlas: {}", surface.upload_bytes());
             assert_eq!(surface.tiles.wasted(), 2000);
+        });
+    }
+
+    #[test]
+    #[ignore = "requires a native GPU; run explicitly on a verified host"]
+    fn gpu_an_atlas_grows_and_shrinks_and_rasters_nothing_twice() {
+        pollster::block_on(async {
+            let (device, queue, package, mut surface) = super::super::pictures::tests::beam().await;
+            // Painted corners keep a box from being drawn without a tile.
+            let page = |boxes: usize| unone_engine::UiTree::from_json(serde_json::json!({"kind": "screen", "id": "s", "node": "s", "children": (0..boxes).map(|i| serde_json::json!(
+                {"kind": "text", "text": "-", "id": format!("b{i}"), "rect": {"x": i % 5 * 20, "y": i / 5 * 20, "width": 15, "height": 15}, "style": {"background": [0.1, 0.1, 0.01 * i as f64, 1]}})).collect::<Vec<_>>()})).unwrap();
+            let mut prepare = |boxes: usize| {
+                surface.prepare(&device, &queue, Some(&page(boxes)), &Contents::new(), 2400, 1200, &package).unwrap();
+                (surface.tiles.room().unwrap()["side"].as_u64().unwrap(), surface.upload_bytes() / (360 * 180 * 4))
+            };
+            assert_eq!(prepare(2), (1024, 2));
+            assert_eq!(prepare(20), (2048, 18), "room for all, and the two that were there are carried over");
+            assert_eq!(prepare(1), (1024, 0), "small again for one, which is carried over too");
+            assert_eq!(prepare(2), (1024, 1));
         });
     }
 

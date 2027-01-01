@@ -92,7 +92,7 @@ pub(crate) fn gpu_bytes() -> Option<usize> {
 }
 
 #[cfg(not(target_vendor = "apple"))]
-fn gpu_bytes() -> Option<usize> {
+pub(crate) fn gpu_bytes() -> Option<usize> {
     None
 }
 

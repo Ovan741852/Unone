@@ -1,6 +1,8 @@
 //! Leaves the processor rasters, each in its own tile of a GPU atlas. A leaf rasters again only when its look (see
-//! `looks`) changes or its tile moves: the atlas side changed, or the atlas was packed again. A changing leaf rasters
-//! and uploads its own small tile, not the whole screen.
+//! `looks`) changes. A changing leaf rasters and uploads its own small tile, not the whole screen.
+//!
+//! The atlas is as large as what it holds asks for. Packing it again makes a new one and lets the GPU carry over what
+//! is there, so that neither growing nor shrinking rasters anything twice.
 use std::collections::BTreeMap;
 
 use super::{looks::{Look, Tiled}, quads::{Instance, Sheet, Sheets}, raster::Rasterizer, shelves::Shelves};
@@ -35,6 +37,27 @@ struct Atlas {
     shelves: Shelves,
 }
 
+/// The sides of an atlas.
+const LEAST: u32 = 1024;
+const MOST: u32 = 4096;
+/// A newly packed atlas has as much room again as its leaves take. One with this many times their room is too large.
+const SPARE: u64 = 2;
+const TOO_LARGE: u64 = 16;
+
+/// The GPU and what makes a texture on it.
+#[derive(Clone, Copy)]
+pub(super) struct Workshop<'a> {
+    pub(super) device: &'a wgpu::Device,
+    pub(super) queue: &'a wgpu::Queue,
+    pub(super) sheets: &'a Sheets,
+}
+
+impl Workshop<'_> {
+    fn sheet(&self, size: [u32; 2]) -> Sheet {
+        self.sheets.sheet(self.device, wgpu::TextureFormat::Rgba8UnormSrgb, size)
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Tiles {
     atlas: Option<Atlas>,
@@ -61,20 +84,15 @@ impl Tiles {
     }
 
     /// Raster what looks different from before into its tile. Returns the uploaded bytes.
-    pub(super) fn raster(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, sheets: &Sheets, raster: &Rasterizer, live: &[Tiled], surface: [u32; 2]) -> R<u64> {
-        let side = surface[0].max(surface[1]).next_power_of_two().clamp(1024, 4096.min(device.limits().max_texture_dimension_2d));
-        self.ensure_atlas(device, sheets, side);
+    pub(super) fn raster(&mut self, shop: Workshop, raster: &Rasterizer, live: &[Tiled], surface: [u32; 2]) -> R<u64> {
+        let most = surface[0].max(surface[1]).next_power_of_two().clamp(LEAST, MOST.min(shop.device.limits().max_texture_dimension_2d));
         self.release_others(live);
-        let stale = self.place(device, sheets, live);
-        self.upload(queue, raster, live, &stale, surface)
+        let stale = self.place(shop, live, most);
+        self.upload(shop.queue, raster, live, &stale, surface)
     }
 
-    /// A new atlas side starts the atlas and every tile over.
-    fn ensure_atlas(&mut self, device: &wgpu::Device, sheets: &Sheets, side: u32) {
-        if self.atlas.as_ref().is_none_or(|atlas| atlas.shelves.side() != side) {
-            let sheet = sheets.sheet(device, wgpu::TextureFormat::Rgba8UnormSrgb, [side, side]);
-            *self = Self { atlas: Some(Atlas { sheet, shelves: Shelves::new(side) }), ..Default::default() };
-        }
+    fn side(&self) -> u32 {
+        self.atlas.as_ref().map_or(0, |atlas| atlas.shelves.side())
     }
 
     /// Tiles of leaves that are not `live` any more are free.
@@ -87,15 +105,17 @@ impl Tiles {
 
     /// Give every live leaf a tile; return the leaves whose tile is stale
     /// (new, moved, or rastered from another look).
-    fn place(&mut self, device: &wgpu::Device, sheets: &Sheets, live: &[Tiled]) -> Vec<usize> {
-        // Packing again rasters every atlas leaf anew, so it waits until the
-        // space it frees could hold what found no room; a full atlas would
-        // otherwise pack again on every change.
-        let overflow = self.reuse_or_allocate(live);
-        if overflow > 0 && self.wasted >= overflow {
-            self.repack(live);
+    fn place(&mut self, shop: Workshop, live: &[Tiled], most: u32) -> Vec<usize> {
+        let overflow = self.reuse_or_allocate(live, most);
+        // The largest atlas packs again only if the space that frees could hold what found no room; a full one would
+        // otherwise do it on every change.
+        if self.atlas.is_none() || overflow > 0 && (self.side() < most || self.wasted >= overflow) {
+            self.pack(shop, self.windows(live, most));
+        } else if self.side() > LEAST && self.asked(live) * TOO_LARGE <= square(self.side()) {
+            let windows = self.windows(live, most);
+            if windows.0.side() < self.side() { self.pack(shop, windows); }
         }
-        self.place_misfits(device, sheets, live);
+        self.place_misfits(shop, live);
         live.iter()
             .enumerate()
             .filter(|(_, item)| self.held[&item.leaf.slot].look.as_ref() != Some(&item.look))
@@ -111,8 +131,7 @@ impl Tiles {
     /// window while it fits; the rest get a new atlas window. A changed leaf
     /// leaving the atlas window it had wastes that window. Returns the pixels
     /// of the leaves that found no room but would fit an empty atlas.
-    fn reuse_or_allocate(&mut self, live: &[Tiled]) -> u64 {
-        let side = self.atlas.as_ref().map_or(0, |atlas| atlas.shelves.side());
+    fn reuse_or_allocate(&mut self, live: &[Tiled], most: u32) -> u64 {
         let mut overflow = 0;
         for Tiled { leaf: item, look, .. } in live {
             if let Some(tile) = self.held.get(&item.slot) {
@@ -125,39 +144,67 @@ impl Tiles {
                 Some(at) => {
                     self.held.insert(item.slot.clone(), Tile::new(None, at, item.size));
                 }
-                None if item.size[0] <= side && item.size[1] <= side => overflow += area(item.size),
+                None if item.size.iter().all(|pixels| *pixels <= most) => overflow += area(item.size),
                 None => {}
             }
         }
         overflow
     }
 
-    /// Pack the atlas again from empty with only the live leaves; tiles with
-    /// a texture of their own stay.
-    fn repack(&mut self, live: &[Tiled]) {
-        if let Some(atlas) = &mut self.atlas { atlas.shelves.clear(); }
-        self.wasted = 0;
-        self.held.retain(|_, tile| tile.own.is_some());
-        for Tiled { leaf: item, .. } in live {
-            if !self.held.contains_key(&item.slot) {
-                if let Some(at) = self.allocate(item.size) {
-                    self.held.insert(item.slot.clone(), Tile::new(None, at, item.size));
-                }
+    /// The leaves for the atlas: all but those that show what is on a texture of their own.
+    fn for_atlas<'a>(&self, live: &'a [Tiled<'a>]) -> Vec<&'a Tiled<'a>> {
+        live.iter().filter(|item| self.held.get(&item.leaf.slot).is_none_or(|tile| tile.own.is_none() || tile.look.as_ref() != Some(&item.look))).collect()
+    }
+
+    /// The pixels they take.
+    fn asked(&self, live: &[Tiled]) -> u64 {
+        self.for_atlas(live).iter().map(|item| area(item.leaf.size)).sum()
+    }
+
+    /// The smallest atlas that suits the leaves, and where each of them goes in it. The largest may not hold them all.
+    fn windows<'a>(&self, live: &'a [Tiled<'a>], most: u32) -> (Shelves, Vec<(&'a Tiled<'a>, [u32; 2])>) {
+        let (leaves, asked) = (self.for_atlas(live), self.asked(live));
+        let mut side = LEAST.min(most);
+        loop {
+            let mut shelves = Shelves::new(side);
+            let windows: Vec<_> = leaves.iter().filter_map(|item| Some((*item, shelves.take(item.leaf.size)?))).collect();
+            if side >= most || windows.len() == leaves.len() && asked * SPARE <= square(side) {
+                return (shelves, windows);
             }
+            side = (side * 2).min(most);
         }
+    }
+
+    /// Makes the atlas anew with these windows. What is rastered already goes along; tiles with a texture of their own
+    /// stay where they are.
+    fn pack(&mut self, shop: Workshop, (shelves, windows): (Shelves, Vec<(&Tiled, [u32; 2])>)) {
+        let sheet = shop.sheet([shelves.side(); 2]);
+        let mut carry = shop.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("ui tiles") });
+        let mut before = std::mem::take(&mut self.held);
+        for (item, at) in windows {
+            let old = before.remove(&item.leaf.slot);
+            let mut tile = Tile::new(None, at, item.leaf.size);
+            if let (Some(old), Some(atlas)) = (old.filter(|old| old.own.is_none() && old.look.as_ref() == Some(&item.look)), &self.atlas) {
+                carry.copy_texture_to_texture(atlas.sheet.window(old.at), sheet.window(at), wgpu::Extent3d { width: old.size[0], height: old.size[1], depth_or_array_layers: 1 });
+                (tile.look, tile.size, tile.inset) = (old.look, old.size, old.inset);
+            }
+            self.held.insert(item.leaf.slot.clone(), tile);
+        }
+        self.held.extend(before.into_iter().filter(|(_, tile)| tile.own.is_some()));
+        shop.queue.submit([carry.finish()]);
+        (self.atlas, self.wasted) = (Some(Atlas { sheet, shelves }), 0);
     }
 
     /// A leaf with no usable tile (larger than the atlas, or no room even
     /// after packing again) gets a texture of its own, sized to it.
-    fn place_misfits(&mut self, device: &wgpu::Device, sheets: &Sheets, live: &[Tiled]) {
+    fn place_misfits(&mut self, shop: Workshop, live: &[Tiled]) {
         for Tiled { leaf: item, look, .. } in live {
             let usable = self.held.get(&item.slot).is_some_and(|tile| tile.look.as_ref() == Some(look) || match tile.own {
                 Some(_) => tile.capacity == item.size,
                 None => tile.holds(item.size),
             });
             if !usable {
-                let own = sheets.sheet(device, wgpu::TextureFormat::Rgba8UnormSrgb, item.size);
-                self.held.insert(item.slot.clone(), Tile::new(Some(own), [0, 0], item.size));
+                self.held.insert(item.slot.clone(), Tile::new(Some(shop.sheet(item.size)), [0, 0], item.size));
             }
         }
     }
@@ -186,9 +233,9 @@ impl Tiles {
 
     /// Where a leaf's tile goes on the surface, and whether it has a texture of its own; it holds that look from now on.
     pub(super) fn lay(&mut self, Tiled { leaf, look, strength }: Tiled, surface: [u32; 2]) -> (bool, Instance) {
+        let side = self.side();
         let tile = self.held.get_mut(&leaf.slot).expect("placed tile");
         tile.look = Some(look);
-        let side = self.atlas.as_ref().expect("atlas").shelves.side();
         let (texture, at) = if tile.own.is_some() { (tile.capacity, [0, 0]) } else { ([side, side], tile.at) };
         let ([w, h], [tw, th], [u, v]) = (tile.size.map(f64::from), texture.map(f64::from), at.map(f64::from));
         let [x, y] = leaf.pixel(tile.inset);
@@ -201,6 +248,12 @@ impl Tiles {
         self.atlas().into_iter().chain(self.held.values().filter_map(|tile| tile.own.as_ref())).map(|sheet| &sheet.texture)
     }
 
+    /// The atlas: its side, how far down its rows reach, and the pixels of the tiles that are shown.
+    pub(super) fn room(&self) -> Option<serde_json::Value> {
+        let shown: u64 = self.held.values().filter(|tile| tile.own.is_none()).map(|tile| area(tile.capacity)).sum();
+        self.atlas.as_ref().map(|Atlas { shelves, .. }| serde_json::json!({ "side": shelves.side(), "rows_to": shelves.top(), "shown_pixels": shown }))
+    }
+
     pub(super) fn atlas(&self) -> Option<&Sheet> {
         self.atlas.as_ref().map(|atlas| &atlas.sheet)
     }
@@ -208,6 +261,10 @@ impl Tiles {
     pub(super) fn own(&self, slot: &str) -> Option<&Sheet> {
         self.held.get(slot).and_then(|tile| tile.own.as_ref())
     }
+}
+
+fn square(side: u32) -> u64 {
+    area([side; 2])
 }
 
 /// The pixels of a window.

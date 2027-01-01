@@ -4,6 +4,10 @@
 //! It acts only when frames are about to be late. A GPU with little to do runs slower to save power, so a long frame
 //! says nothing until it nearly fills its time.
 
+/// The most pixels to a point a 3D world is drawn with, as in the Web player.
+const MOST_WORLD_PIXELS: f64 = 2.;
+/// The least and the most of its full width and height where the game leaves that to the player, as in the Web player.
+pub(super) const UNSAID: [f64; 2] = [0.625, 1.];
 /// One frame of the 60 a second a game has.
 const FRAME_MS: f64 = 1000. / 60.;
 /// Shares of a frame: from here on the next one is late; what to aim for then; and what a larger world may take.
@@ -16,6 +20,16 @@ const FRAMES: usize = 15;
 const STEP: f64 = 1. / 16.;
 /// How many times in a row there has to be room before the world grows, at first and at most.
 const PATIENCE: [u32; 2] = [3, 48];
+
+/// How large a 3D world is drawn on a screen of so many pixels to a point, of the screen.
+pub(super) fn world_share(pixel_ratio: f64) -> f64 {
+    (MOST_WORLD_PIXELS / pixel_ratio).min(1.)
+}
+
+/// A game's own share leaves every point a pixel: a phone's three to a point can do with fewer, a monitor's one cannot.
+pub(super) fn on_screen([least, most]: [f64; 2], pixel_ratio: f64) -> [f64; 2] {
+    [least, most.max(1. / pixel_ratio.clamp(1., MOST_WORLD_PIXELS))]
+}
 
 pub(super) struct Pace {
     scale: f64,
@@ -77,6 +91,17 @@ impl Pace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_world_has_two_pixels_to_a_point_at_most() {
+        assert_eq!([1., 2., 4.].map(world_share), [1., 1., 0.5]);
+    }
+
+    #[test]
+    fn a_games_own_scale_leaves_every_point_a_pixel() {
+        assert_eq!([1., 1.6, 2., 3.].map(|ratio| on_screen([0.25, 0.5], ratio)), [[0.25, 1.], [0.25, 0.625], [0.25, 0.5], [0.25, 0.5]]);
+        assert_eq!([1., 3.].map(|ratio| on_screen(UNSAID, ratio)), [UNSAID; 2]);
+    }
 
     /// Plays `seconds` of frames that would take `full` ms at full size, a tenth of it whatever the size; every fourth
     /// is timed. The scales it went through.

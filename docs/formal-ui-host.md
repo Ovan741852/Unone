@@ -7,7 +7,9 @@ Ownership: Core supplies the reusable resolved UI tree, semantic input and layou
 Since UI contract v2 (2026-09-20), all three projections (Canvas, developer DOM,
 native) support one-image/one-node nine-slice. The fixed 256-node gate is replaced
 by a shared configurable budget. See [authoring, diagnostics and verification](ui-slice-and-budget.md).
-Native CPU-rasterizes each changed leaf into its own GPU atlas tile; a larger
+Native CPU-rasterizes each changed leaf into its own GPU atlas tile. The atlas is as
+large as what is painted into it needs, 1024 to 4096 pixels a side: most pages show pictures and
+letters, which have places of their own, and paint nothing. A larger
 capacity is not a guarantee that thousands of changing panels redraw at 60 FPS.
 
 The official Web player draws text, buttons, image skins, semantic controls,

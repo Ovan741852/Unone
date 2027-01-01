@@ -1,5 +1,5 @@
 //! One display frame: the ticks that are due, sound, pictures and drawing.
-use std::{sync::LazyLock, time::{Duration, Instant}};
+use std::time::{Duration, Instant};
 
 use super::App;
 use crate::{R, application, frame_log::{self, Frame}, host::HostLoop, pace::Ticking};
@@ -58,7 +58,9 @@ impl App {
         if steps > 0 {
             self.lanes.worked(ran, ticked.elapsed().saturating_sub(waited));
         }
-        self.note_slow_frame(steps, waited, [ticking, ticked, loaded, sounded]);
+        if let Some(display) = &self.display {
+            display.note_slow_frame(self.game.snapshot().frame, steps, waited, [ticking, ticked, loaded, sounded]);
+        }
         self.log_frame(Frame {
             interval: elapsed, waited, rules: ran, beside,
             tick_wait: ticked - ticking, pictures: loaded - ticked, sound: sounded - loaded, draw: sounded.elapsed(),
@@ -147,21 +149,5 @@ impl App {
             self.telemetry.measure(elapsed, submitting, renderer);
         }
         Ok(Drawn::Shown)
-    }
-
-    /// With UNONE_SLOW_FRAME_MS set, say where a frame that worked longer spent its time.
-    fn note_slow_frame(&self, steps: usize, waited: Duration, [ticking, ticked, loaded, sounded]: [Instant; 4]) {
-        static LIMIT: LazyLock<Option<f64>> = LazyLock::new(|| std::env::var("UNONE_SLOW_FRAME_MS").ok()?.parse().ok());
-        let ms = |from: Instant, to: Instant| (to - from).as_secs_f64() * 1000.;
-        let Some(limit) = *LIMIT else { return };
-        let now = Instant::now();
-        let work = ms(ticking, now) - waited.as_secs_f64() * 1000.;
-        if work < limit {
-            return;
-        }
-        let phases: Vec<String> = self.display.iter().flat_map(|display| display.renderer.cpu_phases())
-            .filter(|(_, ms)| *ms >= 0.5).map(|(name, ms)| format!("{name}={ms:.1}")).collect();
-        println!("UNONE_SLOW_FRAME frame={} work={work:.1} ticks={steps} tick={:.1} audio={:.1} textures={:.1} draw={:.1} [{}]",
-            self.game.snapshot().frame, ms(ticking, ticked), ms(loaded, sounded), ms(ticked, loaded), ms(sounded, now), phases.join(" "));
     }
 }

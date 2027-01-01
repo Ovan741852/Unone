@@ -89,7 +89,8 @@ pub(crate) fn srgb_to_linear(value: f32) -> f32 {
 pub(super) struct PipelineFrame {
     pub(super) scene: bool,
     /// The least and the most of its full size a 3D world is drawn at.
-    pub(super) scale: [f64; 2],
+    /// None where the game leaves it to the player.
+    pub(super) scale: Option<[f64; 2]>,
     pub(super) post: PostSettings,
     pub(super) projected: bool,
     pub(super) ui: bool,
@@ -115,10 +116,10 @@ impl PipelineFrame {
         let aces = text("tonemap", "mode").as_deref() == Some("aces");
         Self {
             scene: enabled("scene"),
-            scale: {
+            scale: pass("scene").filter(|pass| ["scale", "min_scale"].iter().any(|key| pass.params.contains_key(*key))).map(|_| {
                 let most = number("scene", "scale", 1.);
                 [number("scene", "min_scale", most).min(most), most].map(f64::from)
-            },
+            }),
             post: PostSettings {
                 ao: enabled("ao").then(|| number("ao", "strength", 1.7)),
                 fog: enabled("fog").then(|| Fog {
@@ -166,7 +167,7 @@ pub(super) fn declares_post(package: &crate::Package) -> bool {
     project.and_then(|project| project.config.render_pipeline).is_some_and(|mut pipeline| {
         pipeline.passes.iter_mut().for_each(|pass| pass.enabled = true);
         let frame = PipelineFrame::from_snapshot(&pipeline);
-        frame.post.any() || frame.scale[0] < 1.
+        frame.post.any() || frame.scale.is_some_and(|[least, _]| least < 1.)
     })
 }
 

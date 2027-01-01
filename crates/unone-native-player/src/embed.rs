@@ -495,6 +495,17 @@ pub unsafe extern "C" fn unone_player_recovered_errors(player: *const EmbeddedPl
         .and_then(|recovered| CString::new(recovered.to_string()).ok()).map_or(std::ptr::null_mut(), CString::into_raw)
 }
 
+/// What the game asks of the device, as JSON (free with unone_player_free_string): `gpu_ms` and `gpu_ms_most` a frame since
+/// it was asked last, `draws` of the last frame, `world_share` of the screen's
+/// width a 3D world is drawn at, `script_bytes`, `picture_and_buffer_bytes` and `process_bytes` now. Null
+/// for what the system does not tell. One frame of four is timed from the first time on. Null while there is no game.
+#[unsafe(no_mangle)]
+pub extern "C" fn unone_player_load(player: *mut EmbeddedPlayer) -> *mut c_char {
+    unsafe { player.as_mut() }
+        .and_then(|p| p.launcher.game_mut()?.load())
+        .and_then(|load| CString::new(load.to_string()).ok()).map_or(std::ptr::null_mut(), CString::into_raw)
+}
+
 /// Ends the player and releases its GPU resources; the pointer is invalid afterwards.
 #[unsafe(no_mangle)]
 pub extern "C" fn unone_player_stop(player: *mut EmbeddedPlayer) {

@@ -98,6 +98,10 @@ char *unone_player_error(UnonePlayer *player);
 // {"ui_rejections","last_ui_rejection","ui_repairs","last_ui_repair","script_errors","consecutive_script_errors","last_script_error"}; the counts are
 // cumulative. NULL until the first recovery and under a strict policy. Free with unone_player_free_string.
 char *unone_player_recovered_errors(const UnonePlayer *player);
+// What the game asks of the device, as JSON: {"gpu_ms","gpu_ms_most","draws","world_share","script_bytes","picture_and_buffer_bytes","process_bytes"}.
+// The GPU's time of a frame is that of one frame of four since this was asked last, from the first time on; the rest is now. What
+// the system does not tell is null. NULL while there is no game. Free with unone_player_free_string.
+char *unone_player_load(UnonePlayer *player);
 void unone_player_stop(UnonePlayer *player);
 // Thread-safe. Plan from export.json and an array of installed export.json objects.
 // Returns plan JSON or NULL and sets *error. Free either string with unone_player_free_string.

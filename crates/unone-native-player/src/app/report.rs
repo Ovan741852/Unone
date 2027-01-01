@@ -99,6 +99,7 @@ impl App {
             "bloom_enabled": r.map(|r| r.bloom_enabled()),
             "windows_gpu_memory": if cfg!(target_os = "windows") { json!(r.map(|r| r.memory_profile())) } else { Value::Null },
             "sprite_resources": r.map_or(Value::Null, |r| r.sprite_resource_report()),
+            "picture_memory": r.map(|r| r.picture_memory()),
             "drawn": self.telemetry.drawn(),
             "dropped_ticks": self.pace.dropped(),
             "rules": self.lanes.report(),

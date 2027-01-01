@@ -1,6 +1,7 @@
 //! The native world renderer: the 3D world, 2D sprites, projected geometry,
 //! the post chain and UI drawn to the window surface each frame.
 pub(crate) mod ahead;
+pub(crate) mod memory;
 mod away;
 mod assets;
 mod batches;
@@ -54,9 +55,7 @@ use world3d::{World3d, WorldTarget};
 
 type R<T> = Result<T, String>;
 
-/// The most pixels to a point a 3D world is drawn with, as in the Web player.
-const MOST_WORLD_PIXELS: f64 = 2.;
-/// A world that may shrink has one frame of so many timed.
+/// A world that may shrink, and a maker who looks on, have one frame of so many timed.
 const PACED_FRAMES: u64 = 4;
 
 pub struct Renderer {
@@ -89,8 +88,8 @@ pub struct Renderer {
     is_2d: bool,
     stats: Stats,
     clock: GpuClock,
-    /// Every frame is timed, for a report.
-    timed: bool,
+    /// Somebody reads the times: one frame of so many is timed for it.
+    timed: Option<u64>,
     /// The times of frames that came back and nobody has asked for yet.
     gpu_times: Vec<BTreeMap<&'static str, f64>>,
     pace: Pace,
@@ -142,7 +141,7 @@ impl Renderer {
             residency: TextureResidency::new(budget, groups),
             world: World3d::new(pass, meshes, particles, environment_sources, white_texture),
             clock: GpuClock::default(),
-            timed: false,
+            timed: None,
             gpu_times: Vec::new(),
             pace: Pace::default(),
             drawn: 0,
@@ -185,31 +184,37 @@ impl Renderer {
     /// all. Projected geometry is drawn over the finished picture with the scene's depth, so that needs its full size.
     fn size_scene(&mut self, s: &WorldSnapshot) {
         let world = s.camera3d.is_some() && s.projected_world_visible && s.projected_geometry.is_empty();
-        let range = self.scale_range().filter(|_| world);
-        if self.timed || range.is_some_and(|[least, most]| least < most) {
+        let range @ [least, most] = self.scale_range();
+        let paced = world && least < most;
+        if self.timed.is_some() || paced {
             self.clock.start(self.gpu.device(), self.gpu.queue());
         }
         // A post chain that runs anyway brings a smaller picture to the surface for nothing.
         let shown_by_post = self.gpu.scene_format() != self.gpu.format();
-        let full = if world && shown_by_post { world_share(self.gpu.pixel_ratio()) } else { 1. };
-        let share = full * range.map_or(1., |range| self.pace.scale(range));
+        let full = if world && shown_by_post { pace::world_share(self.gpu.pixel_ratio()) } else { 1. };
+        // What else brings it there is built beside the frames; the world keeps its size until then.
+        let own = if paced && (shown_by_post || self.gpu.post_is_ready()) { self.pace.scale(range) } else { most };
+        let share = if world { full * own } else { 1. };
         if self.gpu.share_scene(share) {
             self.resize_targets();
         }
     }
 
     /// The least and the most of its full size the game has a 3D world drawn at on this screen.
-    fn scale_range(&self) -> Option<[f64; 2]> {
-        self.render_pipeline.map(|frame| on_screen(frame.scale, self.gpu.pixel_ratio()))
+    fn scale_range(&self) -> [f64; 2] {
+        // Without a player who looks on, pictures are compared.
+        let unsaid = if self.live { pace::UNSAID } else { [1.; 2] };
+        pace::on_screen(self.render_pipeline.and_then(|frame| frame.scale).unwrap_or(unsaid), self.gpu.pixel_ratio())
     }
 
     /// Takes the GPU times that have come back: for a report, and to keep pace.
     fn take_gpu_times(&mut self) {
         let frames = self.clock.times(self.gpu.device());
-        if let Some(range @ [least, most]) = self.scale_range() && least < most && !self.is_2d {
+        let range @ [least, most] = self.scale_range();
+        if least < most && !self.is_2d {
             frames.iter().filter_map(|frame| frame.get("frame")).for_each(|ms| self.pace.took(*ms, range));
         }
-        if self.timed {
+        if self.timed.is_some() {
             self.gpu_times.extend(frames);
         }
     }
@@ -227,6 +232,12 @@ impl Renderer {
 
     pub fn resolution(&self) -> [u32; 2] {
         self.gpu.size()
+    }
+
+    /// The share of the surface's width the world is drawn at now.
+    #[cfg(any(embedded, test))]
+    pub(crate) fn world_share(&self) -> f64 {
+        f64::from(self.gpu.scene_size()[0]) / f64::from(self.gpu.size()[0])
     }
 
     /// The adapter's description.
@@ -272,7 +283,13 @@ impl Renderer {
 
     /// Have every frame timed (`--gpu-times`).
     pub(crate) fn time_frames(&mut self) {
-        self.timed = true;
+        self.timed = Some(1);
+    }
+
+    /// Have as many of them timed as a world that may shrink does, which it then takes no more notice of.
+    #[cfg(any(embedded, test))]
+    pub(crate) fn time_some_frames(&mut self) {
+        self.timed = Some(PACED_FRAMES);
     }
 
     /// What was drawn last: how large the world, and each visible mesh with its triangles.
@@ -447,7 +464,7 @@ impl Renderer {
         // Capture redraws this same frame. Report its counts, not a sum of the
         // presentation and capture (the 2D path used to double them).
         self.stats.clear_draws();
-        self.clock.begin(self.timed || self.drawn.is_multiple_of(PACED_FRAMES));
+        self.clock.begin(self.drawn.is_multiple_of(self.timed.unwrap_or(PACED_FRAMES)));
         let frame = self.render_pipeline;
         let scene_view = self.prepare_post(frame);
         self.draw_scene(encoder, scene_view.as_ref().unwrap_or(view));
@@ -554,16 +571,6 @@ impl Renderer {
     }
 }
 
-/// How large a 3D world is drawn on a screen of so many pixels to a point, of the screen.
-fn world_share(pixel_ratio: f64) -> f64 {
-    (MOST_WORLD_PIXELS / pixel_ratio).min(1.)
-}
-
-/// A game's own share leaves every point a pixel: a phone's three to a point can do with fewer, a monitor's one cannot.
-fn on_screen([least, most]: [f64; 2], pixel_ratio: f64) -> [f64; 2] {
-    [least, most.max(1. / pixel_ratio.clamp(1., MOST_WORLD_PIXELS))]
-}
-
 fn sizes(gpu: &Gpu) -> Sizes {
     Sizes { scene: gpu.scene_size(), surface: gpu.size() }
 }
@@ -585,17 +592,4 @@ fn presentation_flag(package: &Package, key: &str) -> bool {
         .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
         .and_then(|value| value.get(key).and_then(serde_json::Value::as_bool))
         .unwrap_or(false)
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn a_world_has_two_pixels_to_a_point_at_most() {
-        assert_eq!([1., 2., 4.].map(super::world_share), [1., 1., 0.5]);
-    }
-
-    #[test]
-    fn a_games_own_scale_leaves_every_point_a_pixel() {
-        assert_eq!([1., 1.6, 2., 3.].map(|ratio| super::on_screen([0.25, 0.5], ratio)), [[0.25, 1.], [0.25, 0.625], [0.25, 0.5], [0.25, 0.5]]);
-    }
 }

@@ -1,4 +1,6 @@
 //! The window with what draws the game in it, and what stays of them while the app is in the background.
+use std::{sync::LazyLock, time::{Duration, Instant}};
+
 use unone_engine::WindowsGpuMemory;
 use winit::dpi::PhysicalSize;
 
@@ -29,6 +31,22 @@ impl Display {
             self.system_pointer = shown;
             self.window.set_pointer_visible(shown);
         }
+    }
+
+    /// With UNONE_SLOW_FRAME_MS set, say where a frame that worked longer spent its time.
+    pub(super) fn note_slow_frame(&self, frame: u64, steps: usize, waited: Duration, [ticking, ticked, loaded, sounded]: [Instant; 4]) {
+        static LIMIT: LazyLock<Option<f64>> = LazyLock::new(|| std::env::var("UNONE_SLOW_FRAME_MS").ok()?.parse().ok());
+        let ms = |from: Instant, to: Instant| (to - from).as_secs_f64() * 1000.;
+        let Some(limit) = *LIMIT else { return };
+        let now = Instant::now();
+        let work = ms(ticking, now) - waited.as_secs_f64() * 1000.;
+        if work < limit {
+            return;
+        }
+        let phases: Vec<String> = self.renderer.cpu_phases()
+            .filter(|(_, ms)| *ms >= 0.5).map(|(name, ms)| format!("{name}={ms:.1}")).collect();
+        println!("UNONE_SLOW_FRAME frame={} work={work:.1} ticks={steps} tick={:.1} audio={:.1} textures={:.1} draw={:.1} [{}]",
+            frame, ms(ticking, ticked), ms(loaded, sounded), ms(ticked, loaded), ms(sounded, now), phases.join(" "));
     }
 
     pub(super) fn view(&self) -> physical::View {

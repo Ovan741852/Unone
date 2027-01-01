@@ -65,6 +65,21 @@ impl ProgramStore {
         slot.get_or_init(|| PostPrograms::new(device, scene_format, surface_format)).clone()
     }
 
+    /// Whether the post chain's programs are there. The first who asks has them built beside the frames.
+    pub(super) fn post_is_ready(&self, device: &GpuDevice, scene_format: wgpu::TextureFormat, surface_format: wgpu::TextureFormat) -> bool {
+        let (begun, slot) = {
+            let (mut post, formats) = (lock(&self.post), [scene_format, surface_format]);
+            (post.contains_key(&formats), post.entry(formats).or_default().clone())
+        };
+        if !begun {
+            let (slot, device) = (slot.clone(), device.clone());
+            let build = move || { slot.get_or_init(|| PostPrograms::new(&device, scene_format, surface_format)); };
+            // Without a thread to spare the frame that needs them builds them.
+            return std::thread::Builder::new().name("unone-program".into()).spawn(build).is_err();
+        }
+        slot.get().is_some()
+    }
+
     /// Drops the programs of a material whose stages changed.
     pub(super) fn forget(&self, material: &str) {
         lock(&self.materials).retain(|(look, ..), _| look.material.as_deref() != Some(material));

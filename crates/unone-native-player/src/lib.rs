@@ -18,6 +18,7 @@ mod lighting;
 mod gamepad;
 mod environment;
 mod projected;
+mod process_memory;
 mod purgeable;
 mod presentation_raster;
 mod recovery;

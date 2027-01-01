@@ -344,6 +344,10 @@ impl Gpu {
     pub(super) fn keep_bright_light(&mut self) {
         self.scene_format = bright_format(&self.adapter).unwrap_or(self.scene_format);
     }
+    /// Whether a post chain can be made without halting a frame for its programs.
+    pub(super) fn post_is_ready(&self) -> bool {
+        self.programs.post_is_ready(&self.device, self.scene_format, self.config.format)
+    }
     /// The samples of the world and sprite passes (`samples` above).
     pub(super) fn samples(&self, antialias: bool) -> u32 {
         samples(&self.adapter, self.scene_format, antialias)

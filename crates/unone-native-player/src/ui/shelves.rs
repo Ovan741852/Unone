@@ -23,8 +23,9 @@ impl Shelves {
         self.side
     }
 
-    pub(super) fn clear(&mut self) {
-        *self = Self::new(self.side);
+    /// How far down its rows reach.
+    pub(super) fn top(&self) -> u32 {
+        self.top
     }
 
     /// Room for a window; None when it is larger than the texture or there is none left.

@@ -1190,7 +1190,10 @@ A phone gets hot from its GPU first. `--gpu-times` times every pass of every
 frame, where the adapter can (`TIMESTAMP_QUERY`; Metal and most desktop ones).
 The report's `gpu_passes` has mean and p95 for each pass and for `frame`, all of
 them together. On a GPU that draws in tiles, passes overlap: `frame` is the
-number to compare, and it is less than their sum.
+number to compare, and it is less than their sum. On Metal the pass that paints
+the screen itself mostly has no time yet when it is asked, and `frame` ends before
+it. So a change that moves work into that pass, such as a composite after a smaller
+world, looks cheaper than it is: add that pass's own mean.
 
 `--offscreen` (macOS) draws to no window, so it needs neither a display nor
 somebody signed in at it, and it is not held to the display's rate.
@@ -1214,6 +1217,20 @@ triangles, those with the most first, so it says which one a
 many copies of each level were drawn. `--capture-dir <new-directory>
 --capture-frame 150` keeps a picture of that frame alone, to compare two builds.
 
+To see what one material costs, take the same frames with its `fragment` replaced by a flat colour, and measure
+before changing it. In sea-fortress the suspects were `textureGrad`, the colour curve after each read and the size of the
+pictures; each of them taken out saved nothing that could be told from two runs of the same game. The painted sea
+was half of it, for what it works out at every pixel.
+
+### What a game holds and asks of the device
+
+The report's `picture_memory` says what the pictures on the GPU take, by what they are for: the pages' own pictures, the
+atlas of what pages paint (`page_tiles`; `page_tiles_atlas` has its side and how much of it is in use), letters, and the world's.
+
+An embedding App asks a running game with `unone_player_load`: the GPU's time for a frame since it asked last, draw calls,
+the share of the screen's width the world is drawn at, and the memory of the scripts, the GPU and the whole process. One
+frame in four is timed for it, which costs nothing that could be measured.
+
 ### Back from the background
 
 `--away 250` (with `--offscreen`) sends the game to the background after that frame and brings it back at once. The player
@@ -1233,7 +1250,8 @@ What the player does by itself:
   does, and the UI with all the screen has. A game whose post chain is off, or
   that uses projected geometry, is drawn at the screen's full size.
   [`scale` and `min_scale`](render-pipeline.md#a-smaller-world) draw it smaller
-  still, always or only while the GPU cannot keep up.
+  still, always or only while the GPU cannot keep up. A game that says neither
+  goes down to 0.625 of its size before it is late.
 - Only a cutout material can drop a pixel (`discard`). Any other opaque one is
   shaded once for each pixel, however many surfaces lie behind it.
 - When a frame needs several ticks to catch up, `api.application.presenting()`

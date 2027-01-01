@@ -91,10 +91,14 @@ pub(super) struct Sheet {
     pub(super) group: wgpu::BindGroup,
 }
 impl Sheet {
+    pub(super) fn window(&self, [x, y]: [u32; 2]) -> wgpu::TexelCopyTextureInfo<'_> {
+        wgpu::TexelCopyTextureInfo { texture: &self.texture, mip_level: 0, origin: wgpu::Origin3d { x, y, z: 0 }, aspect: wgpu::TextureAspect::All }
+    }
+
     /// Fills a window with `pixels`.
-    pub(super) fn write(&self, queue: &wgpu::Queue, [x, y]: [u32; 2], [width, height]: [u32; 2], pixels: &[u8]) {
+    pub(super) fn write(&self, queue: &wgpu::Queue, at: [u32; 2], [width, height]: [u32; 2], pixels: &[u8]) {
         queue.write_texture(
-            wgpu::TexelCopyTextureInfo { texture: &self.texture, mip_level: 0, origin: wgpu::Origin3d { x, y, z: 0 }, aspect: wgpu::TextureAspect::All },
+            self.window(at),
             pixels,
             wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some((pixels.len() / height as usize) as u32), rows_per_image: Some(height) },
             wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
@@ -119,7 +123,7 @@ impl Sheets {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {

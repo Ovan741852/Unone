@@ -254,6 +254,14 @@ impl App {
 #[cfg(embedded)]
 impl App {
     /// The errors the game went on from.
+    /// See `Telemetry::load`. From the first time it is asked on, some of the frames are timed.
+    #[cfg(any(embedded, test))]
+    pub(crate) fn load(&mut self) -> Option<serde_json::Value> {
+        let renderer = &mut self.display.as_mut()?.renderer;
+        renderer.time_some_frames();
+        Some(self.telemetry.load(self.game.heap(), renderer))
+    }
+
     pub(crate) fn recovered_errors(&self) -> Option<serde_json::Value> {
         self.game.recovered_errors(&self.picture_errors())
     }
