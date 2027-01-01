@@ -4,7 +4,7 @@
 use anyhow::{Context, Result};
 
 use super::replace_required;
-use crate::hosts::{PresentationSettings, RendererMode, RuntimeBackend};
+use crate::hosts::{PresentationSettings, RendererMode};
 
 const PLAYER: &str = "web/player/main.js";
 const ADAPTER: &str = "web/renderer/three.js";
@@ -70,15 +70,11 @@ pub(super) fn add_startup_preloads(
     let (index, packed) = early_packs(index, packs)?;
     let ships = |path: &str| files.iter().any(|(name, _)| name == path);
     let mut links = if presentation.load_all_first { EVERYTHING } else { ON_DEMAND }.to_owned();
-    // The page compiles the engine, and hands it to the Worker where the game runs in one.
+    // The page compiles the engine, and hands it to the Worker the game's rules run in.
     links += &format!("<link rel=\"preload\" as=\"fetch\" crossorigin href=\"runtime/{}\">", runtime.1);
     // A page in a sandboxed frame reads these scripts itself and hands them over (web/shared/open-worker.mjs).
-    if presentation.runtime_backend == RuntimeBackend::Main {
-        links += &format!("<link rel=\"preload\" as=\"script\" href=\"runtime/{}\">", runtime.0);
-    } else {
-        for path in [&format!("runtime/{}", runtime.0), WORKER] {
-            links += &format!("<link rel=\"preload\" as=\"fetch\" crossorigin href=\"{path}\">");
-        }
+    for path in [&format!("runtime/{}", runtime.0), WORKER] {
+        links += &format!("<link rel=\"preload\" as=\"fetch\" crossorigin href=\"{path}\">");
     }
     for path in SCRIPTS.into_iter().filter(|path| ships(path) && !packed.contains(*path)) {
         links += &format!("<link rel=\"preload\" as=\"fetch\" crossorigin href=\"{path}\">");
@@ -173,12 +169,11 @@ mod tests {
     #[test]
     fn the_page_preloads_what_startup_imports_and_nothing_it_may_never_load() {
         let modules = ["web/player/a.mjs", "web/shared/b.mjs?build=1", THREE];
-        assert_eq!(hrefs("{}"), [vec!["runtime/p.wasm", "runtime/p.js", SCRIPTS[0]], modules.to_vec()].concat());
-        for backend in ["{\"runtime_backend\":\"worker\"}", "{\"runtime_backend\":\"auto\"}"] {
-            assert_eq!(hrefs(backend), [vec!["runtime/p.wasm", "runtime/p.js", WORKER, SCRIPTS[0]], modules.to_vec()].concat());
+        for presentation in ["{}", "{\"runtime_backend\":\"main\"}"] {
+            assert_eq!(hrefs(presentation), [vec!["runtime/p.wasm", "runtime/p.js", WORKER, SCRIPTS[0]], modules.to_vec()].concat());
         }
         let custom = "{\"renderer_mode\":\"custom\",\"renderer_module\":\"own.mjs\",\"renderer_files\":[\"own.mjs\",\"own.css\"]}";
-        assert_eq!(hrefs(custom)[3..], ["web/player/a.mjs", "web/shared/b.mjs?build=1", THREE, "content/own.mjs"]);
+        assert_eq!(hrefs(custom)[4..], ["web/player/a.mjs", "web/shared/b.mjs?build=1", THREE, "content/own.mjs"]);
     }
 
     #[test]

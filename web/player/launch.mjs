@@ -7,7 +7,8 @@ const asked=name=>new URLSearchParams(location.search).get(name);
 export const isOfficial=presentation=>(presentation.renderer_mode??'official')==='official';
 export const isChecked=presentation=>presentation.projected_raster==='upper_left_checked';
 export const runtimeUrl=()=>new URL(document.querySelector('meta[name="unone-runtime"]').content,document.baseURI).href;
-export const runtimeKind=presentation=>asked('backend')??presentation.runtime_backend??'main';
+// A game's rules run beside the page, in a Worker, wherever one opens. `?backend=main` and `?backend=worker` are for measuring.
+export const runtimeKind=()=>asked('backend')??'auto';
 
 // The player only presents: it skips the per-tick observation digest (?digest=1 keeps it for comparisons).
 export const keepsDigest=()=>asked('digest')==='1';
@@ -39,12 +40,12 @@ export const drawsBetweenTicks=(presentation,renderer)=>
  presentation.interpolation===true||!isOfficial(presentation)||!!presentation.render_extensions?.length||renderer?.animates?.()!==false;
 
 // Start fetching what later startup steps need but that does not depend on images or fonts: the runtime script and
-// its WebAssembly (downloaded and compiled, not instantiated), the simulation's Worker where there is one, the renderer's modules and the WebGL library (fetched and
+// its WebAssembly (downloaded and compiled, not instantiated), the simulation's Worker, the renderer's modules and the WebGL library (fetched and
 // parsed by modulepreload, not evaluated). Over a slow link these used to wait for image preparation one after another.
 // Order and failure behaviour do not change: Core is still constructed only after images, and a failed fetch here is
 // reported by the step that needs it.
 export function warmStartup(presentation,{prefetchRuntime,picksWorker,warmWorker}){
- const kind=runtimeKind(presentation),forWorker=kind==='worker'||kind==='auto'&&picksWorker();
+ const forWorker=runtimeKind()!=='main'&&picksWorker();
  prefetchRuntime(runtimeUrl(),{forWorker});
  if(forWorker)warmWorker();
  const probe=document.createElement('link');

@@ -12,7 +12,7 @@ mod without_gpu;
 #[cfg(test)]
 pub(crate) use presentation::STARTUP_LOGO_MAX_BYTES;
 pub use presentation::{
-    FontSubsetSettings, JobPolicy, MissingGlyphPolicy, PresentationSettings, PresentationUi, RendererMode, RuntimeBackend, StartupScreen,
+    FontSubsetSettings, JobPolicy, MissingGlyphPolicy, PresentationSettings, PresentationUi, RendererMode, StartupScreen,
     load_presentation, validate_startup_logo,
 };
 
@@ -61,7 +61,6 @@ const WEB_PRESENTATION_KEYS: &[&str] = &[
     "projected_raster",
     "projected_material_profile",
     "physical_input",
-    "runtime_backend",
     "simulate_ahead",
     "job_policy",
     "spatial_backend",
@@ -299,9 +298,6 @@ fn web_only_fields(presentation: &PresentationSettings) -> Vec<&'static str> {
     }
     if presentation.show_performance {
         keys.push("show_performance");
-    }
-    if presentation.runtime_backend == RuntimeBackend::Worker {
-        keys.push("runtime_backend");
     }
     if presentation.simulate_ahead {
         keys.push("simulate_ahead");
@@ -733,20 +729,20 @@ mod tests {
         let startup: PresentationSettings =
             serde_json::from_value(json!({"startup": {"logo": "brand/logo.png", "background": "#000000"}})).unwrap();
         native_wgpu_export_gate(&quiet, Some(&startup)).unwrap();
-        let worker = PresentationSettings { runtime_backend: RuntimeBackend::Worker, ..PresentationSettings::default() };
-        assert!(native_wgpu_export_gate(&quiet, Some(&worker)).unwrap_err().to_string().contains("runtime_backend"));
-        let auto: PresentationSettings = serde_json::from_value(json!({"runtime_backend": "auto"})).unwrap();
-        native_wgpu_export_gate(&quiet, Some(&auto)).unwrap();
-        assert!(!serde_json::to_string(&worker).unwrap().contains("simulate_ahead"), "an undeclared setting is not written");
+        // A project of before may still say where its rules run: nobody asks any more, and nothing is written of it.
+        for before in ["main", "worker", "auto"] {
+            let named: PresentationSettings = serde_json::from_value(json!({"runtime_backend": before})).unwrap();
+            native_wgpu_export_gate(&quiet, Some(&named)).unwrap();
+            let written = serde_json::to_string(&named).unwrap();
+            assert!(!written.contains("runtime_backend") && !written.contains("simulate_ahead"), "{written}");
+        }
         let ahead = |extra: serde_json::Value| {
             let mut value = json!({"simulate_ahead": true});
             value.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
             serde_json::from_value::<PresentationSettings>(value).unwrap().validate_renderer()
         };
-        ahead(json!({"runtime_backend": "worker"})).unwrap();
-        ahead(json!({"runtime_backend": "auto"})).unwrap();
-        assert!(ahead(json!({})).unwrap_err().to_string().contains("SIMULATE_AHEAD_WORKER_REQUIRED"));
-        let physical = json!({"runtime_backend": "worker", "physical_input": "ordered_physical_v1"});
+        ahead(json!({})).unwrap();
+        let physical = json!({"physical_input": "ordered_physical_v1"});
         assert!(ahead(physical).unwrap_err().to_string().contains("SIMULATE_AHEAD_PHYSICAL_INPUT_UNSUPPORTED"));
         let workers = PresentationSettings {
             job_policy: JobPolicy { mode: JobMode::Workers, ..JobPolicy::default() },

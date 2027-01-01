@@ -21,12 +21,12 @@ async function takeWorker(WorkerClass){
  if(taken?.error){worker.terminate();throw taken.error;}
  return worker;
 }
-/** Whether `auto` is a Worker here: with fewer processors the page and the simulation would only take turns. */
-export const picksWorker=(device={cores:globalThis.navigator?.hardwareConcurrency},WorkerClass=globalThis.Worker)=>typeof WorkerClass==='function'&&device.cores>2;
-/** `auto` runs the simulation beside the page where that works, and on the page where it does not. */
+/** Whether a Worker can be opened here at all. */
+export const picksWorker=(WorkerClass=globalThis.Worker)=>typeof WorkerClass==='function';
+/** `auto`, which every game is, runs the simulation beside the page. Only where no Worker opens or answers does the page run it itself. */
 export async function createRuntimeBackend({kind='main',...options}){
  if(kind!=='auto')return openBackend({...options,kind});
- if(picksWorker(options.device,options.WorkerClass)){
+ if(picksWorker(options.WorkerClass)){
   try{return await openBackend({...options,kind:'worker',firstAnswerMs:FIRST_ANSWER_MS});}
   catch(error){console.warn('RUNTIME_WORKER_UNAVAILABLE',error);}
  }

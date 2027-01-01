@@ -770,7 +770,8 @@ mod tests {
             assert!(fs::read_to_string(web.join("renderer/three.js")).unwrap().contains("renderer=1"));
             assert_eq!(web.join("developer/main.js").exists(), development);
             assert_eq!(index.matches("rel=\"modulepreload\"").count(), 4 + usize::from(development));
-            assert!(!index.contains("spatial-gpu") && !index.contains("-worker.js"));
+            let others = index.replace("web/shared/runtime-worker.js", "");
+            assert!(others != index && !others.contains("spatial-gpu") && !others.contains("-worker.js"));
         }
     }
 

@@ -94,14 +94,14 @@ test('HTTP failure and a failed body read remain failures and release acquired r
 test('actual start rejects malformed, unknown and oversized plans before broker or Core construction',async t=>{
   for(const bytes of [encoder.encode('{'),encoder.encode(JSON.stringify({version:1,groups:{boot:['texture://missing']},startup:['boot']})),new Uint8Array(MAX+1).fill(32)]){
     const {page,fetches,error}=await entry(t,{reply:response([bytes])});assert.match(error,/^IMAGE_/);
-    assert.deepEqual(page.steps,['catalog','warm']);assert.equal(fetches.length,1);
+    assert.deepEqual(page.steps,['catalog','warm','worker']);assert.equal(fetches.length,1);
   }
 });
 
 test('actual start cancels a pending plan read without constructing broker or Core',async t=>{
   const wire=response([],{onRead(){globalThis.window.emit('pagehide',{persisted:false});},failRead:{at:1,error:startupCancelled()}});
   const {page,error}=await entry(t,{reply:wire});assert.equal(error,undefined,'a start that was given up is no failure');
-  assert.deepEqual(page.steps,['catalog','warm']);
+  assert.deepEqual(page.steps,['catalog','warm','worker']);
   assert.equal(wire.counts.cancels,1);assert.equal(wire.counts.releases,1);
 });
 
@@ -109,10 +109,10 @@ test('actual start rejects a partial or cancelled required startup group before 
   for(const field of ['unsupported','budget_skipped','errors']){
     const preparation={cancelled:false,partial:true,required_entries:1,required_ready_entries:0,unsupported:[],budget_skipped:[],errors:[],[field]:[{id:ID,reason:'not-ready',message:'decode-failed'}]};
     const {page,error}=await entry(t,{preparation});assert.match(error,/IMAGE_PRELOAD_REQUIRED_NOT_READY/);
-    assert.deepEqual(page.steps,['catalog','warm','broker','prepare']);
+    assert.deepEqual(page.steps,['catalog','warm','worker','broker','prepare']);
   }
   const {page,error}=await entry(t,{preparation:{cancelled:true,required_entries:1,required_ready_entries:0}});
-  assert.equal(error,undefined);assert.deepEqual(page.steps,['catalog','warm','broker','prepare']);
+  assert.equal(error,undefined);assert.deepEqual(page.steps,['catalog','warm','worker','broker','prepare']);
 });
 
 test('scene-only partial preparation remains best effort and can reach Core creation',async t=>{
@@ -120,20 +120,20 @@ test('scene-only partial preparation remains best effort and can reach Core crea
     const empty={version:1,groups:{},startup:[]},reply=response([encoder.encode(JSON.stringify(empty))]);
     const {page,error}=await entry(t,{metas,reply,preparation:{cancelled:false,partial:true,required_entries:0,required_ready_entries:0,unsupported:[{id:ID}],budget_skipped:[],errors:[]}});
     assert.equal(error,'expected-core-boundary');
-    assert.deepEqual(page.steps,['catalog','warm','broker','prepare','core']);
+    assert.deepEqual(page.steps,['catalog','warm','worker','broker','prepare','core']);
   }
 });
 
 test('actual start warms the runtime and renderer before image preparation, and Core still waits for images',async t=>{
   const rejected=await entry(t,{reply:response([encoder.encode('{')])});
-  assert.deepEqual(rejected.page.steps,['catalog','warm'],'warming starts once the manifests are known, before the plan is read; a rejected plan still constructs no Core, even though its binary may be compiling');
+  assert.deepEqual(rejected.page.steps,['catalog','warm','worker'],'warming starts once the manifests are known, before the plan is read; a rejected plan still constructs no Core, even though its binary may be compiling');
   let prepared=null;const waiting=new Promise(resolve=>{prepared=resolve;});
   const {page}=await entry(t,{metas:[],picture:async()=>{await waiting;return {naturalWidth:8,naturalHeight:8,width:8,height:8};},
     project:{config:{name:'preload-entry',systems:{audio:false}},scene:{entities:[{id:'e',components:{Sprite:{asset:ID}}}]}},
     modules:{'../shared/image-broker.js':(own,page)=>({...own,createImageAssetBroker:(...args)=>{const broker=own.createImageAssetBroker(...args);return {...broker,groups:broker.groups,async prepareScene(...scene){page.steps.push('wait');await waiting;return broker.prepareScene(...scene);}};}})}});
-  assert.deepEqual(page.steps,['catalog','warm','broker','wait']);
+  assert.deepEqual(page.steps,['catalog','warm','worker','broker','wait']);
   prepared();await page.settle();
-  assert.deepEqual(page.steps,['catalog','warm','broker','wait','prepare','core'],'download and compile overlap image preparation; construction follows it');
+  assert.deepEqual(page.steps,['catalog','warm','worker','broker','wait','prepare','core'],'download and compile overlap image preparation; construction follows it');
 });
 
 // The packs and the kept files of the real player, over a network of the test's own.

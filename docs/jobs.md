@@ -62,7 +62,7 @@ See [`jobs-scheduler-lab`](../_Games/jobs-scheduler-lab) for a complete example.
 `player.presentation.json` accepts:
 
 ```json
-{"runtime_backend":"main","job_policy":{"mode":"auto","max_workers":2,"memory_budget_mb":128}}
+{"job_policy":{"mode":"auto","max_workers":2,"memory_budget_mb":128}}
 ```
 
 Modes: `auto`, `inline`, `workers`. The cap is 0–4. Auto reserves two logical cores

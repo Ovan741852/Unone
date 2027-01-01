@@ -1,12 +1,14 @@
-# Optional async player and performance evidence
+# Rules beside the page, and performance evidence
 
-`player.presentation.json` selects `runtime_backend: "main" | "worker" | "auto"`
-(`main` when undeclared). `auto` is for a game whose busiest scenes take most of a
-frame: it runs the simulation in a Worker where the machine has more than two
-processors and the Worker answers, and on the page everywhere else, so a frame
-takes as long as the longer of the two and not their sum. The result of a tick
-shows one frame later than on the page, so a light game stays with `main`. The
-native player ignores the key; it [does the same by itself](profiling.md#rules-and-drawing-on-their-own-threads).
+Every Web game runs its simulation in a Worker and draws on the page, so a frame
+takes as long as the longer of the two and not their sum. Nothing is declared for
+it and nothing turns it off ([decision 0070](decisions/0070-a-web-game-runs-its-rules-beside-the-page.md)).
+The result of a tick shows one frame later than it would on the page. Where no
+Worker opens, or one does not answer within ten seconds, the page runs the
+simulation itself, says `RUNTIME_WORKER_UNAVAILABLE` in the console, and the game
+plays as it would have. A project of before may still name `runtime_backend` in
+`player.presentation.json`; it is read and has no effect. The native player
+[does the same by itself](profiling.md#rules-and-drawing-on-their-own-threads).
 
 A sandboxed frame without `allow-same-origin` may not open a Worker by its address.
 The player opens every Worker it needs there through a script of its own
@@ -39,8 +41,7 @@ The Web player uses two clocks. The simulation advances at its configured
 step. A display RAF samples the latest published frame and never waits for a
 running command. Several refreshes can reuse a frame, and several updates can
 finish before a refresh. A blocked main thread still delays both callbacks with
-the main-thread backend. Only the Worker backend runs simulation on another
-thread.
+the page's own simulation, which only a page without a Worker has.
 
 Where frames come, a tick that is due starts with one: ticks on a timer drift
 across the refresh, and then frames without a new tick alternate with frames
@@ -77,7 +78,7 @@ not change is the same frozen object with the same handles in the next frame,
 and is neither copied nor compared again. Other packed resources use
 publication-specific handles.
 
-`simulate_ahead: true` (with `runtime_backend: "worker"` or `"auto"`) batches the due
+`simulate_ahead: true` in `player.presentation.json` batches the due
 ticks into one command and allows the Worker to prepare a tick early when
 work approaches a step. It can add input latency. Ordered physical input
 is unsupported in this mode. With either setting the scheduler bounds catch-up

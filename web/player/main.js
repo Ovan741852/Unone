@@ -209,7 +209,7 @@ async function readGame(){
  catch(error){console.warn('CONTENT_PACK_INDEX_INVALID',error);}
  if(packs)Object.defineProperty(metrics,'packs',{enumerable:true,get:packs.report});
  else window.unonePackAbort?.abort();
- return {project,presentation,startPacked:early.first,catalog,kind:launch.runtimeKind(presentation)};
+ return {project,presentation,startPacked:early.first,catalog,kind:launch.runtimeKind()};
 }
 function rebuildRenderer(){
  if(phase!=='runtime'||metrics.renderer_mode!=='official'||stopped.signal.aborted)throw Error('RENDER_SURFACE_NOT_READY');

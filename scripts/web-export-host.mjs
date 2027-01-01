@@ -106,7 +106,7 @@ export function imagePreloads(ids,assets){
 // Names every file startup needs in the page, exactly as crates/unone-cli/src/export/preload.rs does and for its reasons.
 export function addStartupPreloads(html,files,presentation,runtime){
  const player='web/player/main.js',three='web/vendor/three/three.player.min.js',tag='<script type="module" src="web/player/main.js">';let links=`<meta name="asset-loading" content="${presentation.load_all_first?'everything':'on-demand'}">`;
- if((presentation.runtime_backend??'main')==='main')links+=`<link rel="preload" as="fetch" crossorigin href="runtime/${runtime.wasm}"><link rel="preload" as="script" href="runtime/${runtime.javascript}">`;
+ for(const name of ['runtime/'+runtime.wasm,'runtime/'+runtime.javascript,'web/shared/runtime-worker.js'])links+=`<link rel="preload" as="fetch" crossorigin href="${name}">`;
  for(const name of ['content/script.luaubc','content/script-modules.luaubc'])if(files.has(name))links+=`<link rel="preload" as="fetch" crossorigin href="${name}">`;
  const read=name=>files.has(name)?JSON.parse(moduleText(files.get(name))):{};
  const data=new Set([...read('content/project.json').data_assets??[],...read('content/presentation.json').ui?.fonts??[]].filter(entry=>entry.on_demand!==true&&files.has('content/'+entry.source)).map(entry=>entry.source));

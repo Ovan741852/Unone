@@ -293,7 +293,7 @@ async function compare(root,names,executable,overrides,required){
 // same while it names the same pictures for image_start.
 export function reusable(old,plan,sizes){
  return old?.version===VERSION&&typeof old.adopted==='boolean'&&old.before&&old.after&&old.adopted===adopt(old.before,old.after)
-  &&Array.isArray(old.image_start)&&isDeepStrictEqual(new Set(old.image_start),new Set(plan.image_start))&&['keep_bytes','backend'].every(key=>isDeepStrictEqual(plan[key],old[key]))&&old.sizes&&Object.keys(old.sizes).length===Object.keys(sizes).length
+  &&Array.isArray(old.image_start)&&isDeepStrictEqual(new Set(old.image_start),new Set(plan.image_start))&&isDeepStrictEqual(plan.keep_bytes,old.keep_bytes)&&old.sizes&&Object.keys(old.sizes).length===Object.keys(sizes).length
   &&Object.entries(sizes).every(([file,n])=>Math.abs(n-old.sizes[file])<=old.sizes[file]*.05);
 }
 async function run(dir){
@@ -308,7 +308,7 @@ async function run(dir){
  let records;
  try{records=await batch(executable,screens.map(()=>server),screens);}finally{await server.close();}
  const tips=advice(records,pictures),lists=proposal(records,pictures);
- const plan={keep_bytes:presentation.image_keep_bytes??0,backend:presentation.runtime_backend,...lists};
+ const plan={keep_bytes:presentation.image_keep_bytes??0,...lists};
  // A later level's art can change freely. Compare to the last measured sizes, never a rolling baseline.
  const early=new Set(lists.image_start),keep=new Set(assets.filter(a=>early.has(a.id)).map(a=>a.source));
  for(const asset of assets)if(asset.kind==='texture2d'&&!keep.has(asset.source))delete sizes['content/'+asset.source];

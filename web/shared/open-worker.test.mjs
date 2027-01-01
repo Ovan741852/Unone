@@ -1,4 +1,4 @@
-// How the player opens its Workers, and what `runtime_backend: "auto"` does with one that does not come up.
+// How the player opens its Workers, and what happens where one does not come up.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {openWorker,scriptToHandOver} from './open-worker.mjs';
@@ -29,9 +29,8 @@ test('a sandboxed page reads the scripts of its Worker itself, any other leaves 
  for(const name of ['missing.js','gone.js'])assert.equal(await scriptToHandOver('https://player.invalid/'+name,{origin:'null',fetchImpl}),null,'the Worker reads it by its address');
 });
 
-test('auto is a Worker with processors to spare only',()=>{
- for(const [cores,expected] of [[8,true],[3,true],[2,false],[undefined,false]])assert.equal(picksWorker({cores},Recorded),expected,String(cores));
- assert.equal(picksWorker({cores:8},null),false);
+test('every browser that has Workers runs the rules in one',()=>{
+ assert.equal(picksWorker(Recorded),true);assert.equal(picksWorker(null),false);
 });
 
 test('a Worker opened ahead is the one the runtime uses, and it gets the module the page compiled',async()=>{

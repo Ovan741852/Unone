@@ -1,7 +1,6 @@
 {
   "renderer_mode": "official",
   "bloom": true,
-  "runtime_backend": "main",
   "interpolation": false,
   "ui": {
     "font_family": "Noto Sans TC",

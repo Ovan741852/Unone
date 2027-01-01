@@ -48,7 +48,7 @@ try{
  const config={name:'Official texture-cache lifecycle fixture',entry_script:'main.luau',main_scene:'scene.json',asset_manifest:'assets.json',
   systems:{physics2d:false,physics3d:false,spine:false,effekseer:false,jobs:false,audio:false,particle:false,save:false,camera2d:true,camera3d:false,ui:true}};
  const scene={entities:letters.map((id,i)=>({id,transform:{x:(i-1)*2,y:0},sprite:{asset:'texture://cache/'+id,size:{x:1.5,y:1.5},visible:id==='A',layer:1}}))};
- for(const [name,value]of Object.entries({'project.unone.json':config,'scene.json':scene,'assets.json':assets,'player.presentation.json':{renderer_mode:'official',bloom:false,runtime_backend:'main',texture_cache:policy}}))
+ for(const [name,value]of Object.entries({'project.unone.json':config,'scene.json':scene,'assets.json':assets,'player.presentation.json':{renderer_mode:'official',bloom:false,texture_cache:policy}}))
   await fs.writeFile(path.join(project,name),JSON.stringify(value,null,2));
  await fs.writeFile(path.join(project,'main.luau'),script);
  const cli=sourceTemplates?path.join(root,'target/release/game.exe'):path.join(sdk,'bin/game.exe'),args=['--project',project,'--json','export','web','--runtime',path.join(sdk,'runtimes/web-development-1'),'--development','--output',exportRoot];

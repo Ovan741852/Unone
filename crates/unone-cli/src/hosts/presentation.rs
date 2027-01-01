@@ -54,10 +54,12 @@ pub struct PresentationSettings {
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "physical_input::declared")]
     pub physical_input: Option<physical_input::PhysicalInputProfile>,
     pub show_performance: bool,
-    pub runtime_backend: RuntimeBackend,
+    /// Gone: a Web game always runs its rules beside the page (docs/player-workers.md). A project that still names it is read as before.
+    #[serde(skip_serializing)]
+    pub runtime_backend: serde::de::IgnoredAny,
     /// The simulation Worker runs the next ticks while the page draws the
     /// current ones, for one more frame of input latency
-    /// (docs/player-workers.md). Needs `runtime_backend: "worker"` or `"auto"`.
+    /// (docs/player-workers.md).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub simulate_ahead: bool,
     pub job_policy: JobPolicy,
@@ -257,10 +259,6 @@ impl PresentationSettings {
             policy.validate()?;
         }
         if self.simulate_ahead {
-            ensure!(
-                self.runtime_backend != RuntimeBackend::Main,
-                coded!("SIMULATE_AHEAD_WORKER_REQUIRED", "simulate_ahead needs runtime_backend: \"worker\" or \"auto\"")
-            );
             ensure!(
                 self.physical_input.is_none(),
                 coded!("SIMULATE_AHEAD_PHYSICAL_INPUT_UNSUPPORTED", "ordered physical input owns one tick at a time")
@@ -499,15 +497,6 @@ pub(crate) fn safe_relative_path(path: &str) -> bool {
         && !path.chars().any(char::is_control)
         && !path.starts_with('/')
         && path.split('/').all(|part| !part.is_empty() && part != "." && part != "..")
-}
-#[derive(Default, serde::Deserialize, serde::Serialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum RuntimeBackend {
-    #[default]
-    Main,
-    Worker,
-    /// The Web player picks: a Worker where the machine and the page allow one, or the page itself.
-    Auto,
 }
 
 pub fn load_presentation(project: &Path) -> Result<Option<PresentationSettings>> {
