@@ -175,11 +175,10 @@ test('local dependency admission rejects escapes, bare specifiers and ambiguous 
  }
 });
 
-test('strict presentation rejects invalid worker policy and duplicate font faces',t=>{
+test('strict presentation rejects impossible settings and duplicate font faces',t=>{
  const root=temporary(t),dir=project(root),b=base(root);write(dir,'fonts/a.ttf','font');
  for(const [value,code]of [
   [{simulate_ahead:true,physical_input:'ordered_physical_v1'},'PRESENTATION_INVALID'],
-  [{job_policy:{mode:'workers',max_workers:5}},'JOB_POLICY_INVALID'],
   [{ui:{fonts:[{family:'A',source:'fonts/a.ttf'},{family:'A',source:'fonts/a.ttf',weight:400}]}},'UI_FONT_DUPLICATE']
  ]){write(dir,'player.presentation.json',value);assert.throws(()=>assembleContent(dir,b),new RegExp(code));}
 });

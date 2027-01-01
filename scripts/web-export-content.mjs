@@ -112,15 +112,14 @@ function presentationFor(project,files,base,assets){
  const allowed=['ui_text_atlas_size','texture_cache','spatial_backend','renderer_mode','renderer_module','renderer_files','ui','bloom','antialias','projected_raster','projected_material_profile','physical_input','show_performance','runtime_backend','simulate_ahead','job_policy','interpolation','interpolate_instances','render_extensions','without_gpu','error_policy','startup','windows_gpu_memory','image_start_auto','image_ahead','image_keep_bytes','fetch_keep_bytes','load_all_first'];closed(raw,allowed,'WEB_REFRESH_PRESENTATION_INVALID');
  if(Object.hasOwn(raw,'windows_gpu_memory'))requireThat(['performance','memory_usage'].includes(raw.windows_gpu_memory),'WEB_REFRESH_PRESENTATION_INVALID','windows_gpu_memory');
  requireThat((raw.renderer_mode??'official')==='official'&&raw.renderer_module==null&&(raw.renderer_files??[]).length===0,'WEB_REFRESH_OFFICIAL_ONLY');
- const result={spatial_backend:'cpu',renderer_mode:'official',renderer_module:null,renderer_files:[],ui:{font_source:null,font_family:null,fonts:[]},bloom:false,show_performance:false,job_policy:{mode:'auto',max_workers:2,memory_budget_mb:128},interpolation:false,interpolate_instances:[],...raw};
- delete result.windows_gpu_memory;delete result.runtime_backend; // gone: the rules always run beside the page
+ const result={spatial_backend:'cpu',renderer_mode:'official',renderer_module:null,renderer_files:[],ui:{font_source:null,font_family:null,fonts:[]},bloom:false,show_performance:false,interpolation:false,interpolate_instances:[],...raw};
+ delete result.windows_gpu_memory;delete result.runtime_backend;delete result.job_policy; // gone: the rules always run beside the page, and the device says how many workers it has room for
  pictureSettings(project,result,assets);
  for(const key of ['bloom','show_performance','interpolation'])requireThat(typeof result[key]==='boolean','WEB_REFRESH_PRESENTATION_INVALID',key);
  requireThat(['cpu','gpu','auto'].includes(result.spatial_backend),'WEB_REFRESH_PRESENTATION_INVALID');
  // Like game export web: an undeclared or false simulate_ahead is not written.
  if(!result.simulate_ahead&&result.simulate_ahead!==undefined){requireThat(result.simulate_ahead===false,'WEB_REFRESH_PRESENTATION_INVALID','simulate_ahead');delete result.simulate_ahead;}
  requireThat(result.simulate_ahead===undefined||result.simulate_ahead===true&&result.physical_input==null,'WEB_REFRESH_PRESENTATION_INVALID','simulate_ahead');
- closed(result.job_policy,['mode','max_workers','memory_budget_mb'],'WEB_REFRESH_JOB_POLICY_INVALID');result.job_policy={mode:'auto',max_workers:2,memory_budget_mb:128,...result.job_policy};requireThat(['auto','inline','workers'].includes(result.job_policy.mode)&&Number.isInteger(result.job_policy.max_workers)&&result.job_policy.max_workers>=0&&result.job_policy.max_workers<=4&&Number.isInteger(result.job_policy.memory_budget_mb)&&result.job_policy.memory_budget_mb>=0&&result.job_policy.memory_budget_mb<=1024,'WEB_REFRESH_JOB_POLICY_INVALID');
  result.error_policy=resolveErrorPolicy(raw.error_policy);
  // The Web player reads the startup screen from index.html (web-export-host.mjs); like game export web,
  // presentation.json also keeps it, where the native player reads it.

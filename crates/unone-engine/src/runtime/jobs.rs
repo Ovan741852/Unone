@@ -1,4 +1,4 @@
-//! Optional, game-owned Luau buffer jobs. Timing never enters gameplay state.
+//! Game-owned Luau buffer jobs. Timing never enters gameplay state.
 mod binary;
 mod host;
 mod program_cache;
@@ -412,7 +412,11 @@ impl Jobs {
         {
             self.drain();
             if !self.inline && self.entries.values().any(|e| e.work.is_some()) && self.pool.is_none() {
-                self.pool = Some(Arc::new(Pool::new(self.workers)?));
+                // A device that gives no thread runs them here.
+                match Pool::new(self.workers) {
+                    Ok(pool) => self.pool = Some(Arc::new(pool)),
+                    Err(_) => self.inline = true,
+                }
             }
         }
         let ids: Vec<_> = self.entries.iter().filter(|(_, e)| e.work.is_some()).map(|(id, _)| id.clone()).collect();
@@ -427,6 +431,14 @@ impl Jobs {
         }
         Ok(())
     }
+    /// The tick failed. Its jobs are lost, so a game that has any fails for good; one without may try the tick again.
+    pub fn abort_tick(&mut self, error: String) {
+        if self.used() {
+            self.fail(error);
+        } else {
+            self.updating = false;
+        }
+    }
     pub fn fail(&mut self, error: String) {
         self.fault = Some(error);
         self.updating = false;
@@ -435,6 +447,13 @@ impl Jobs {
     }
     fn reserved(&self) -> usize {
         self.entries.values().map(|e| e.input_len + MAX_BYTES).sum()
+    }
+    fn used(&self) -> bool {
+        !self.operations.is_empty() || self.sequence > 0
+    }
+    /// What the world tells of its jobs: nothing for a game that has none.
+    pub fn observed(&self) -> Option<serde_json::Value> {
+        self.used().then(|| self.snapshot())
     }
     pub fn snapshot(&self) -> serde_json::Value {
         let mut value = serde_json::json!({"epoch":self.epoch,"sequence":self.sequence,
@@ -694,6 +713,24 @@ end,update=function(api)n+=1 end}"#;
         }
         assert!(jobs.submit("a".into(), vec![]).unwrap_err().contains("JOB_LIMIT"));
     }
+    #[test]
+    fn a_failed_tick_is_final_only_for_a_game_with_jobs() {
+        let mut jobs = Jobs::default();
+        jobs.loaded();
+        jobs.begin(0).unwrap();
+        jobs.abort_tick("LUAU_RUNTIME_ERROR".into());
+        jobs.begin(0).unwrap();
+        assert!(jobs.observed().is_none());
+
+        let mut jobs = Jobs::default();
+        jobs.register("copy".into(), "return function(input) return input end".into()).unwrap();
+        jobs.loaded();
+        jobs.begin(0).unwrap();
+        jobs.abort_tick("LUAU_RUNTIME_ERROR".into());
+        assert_eq!(jobs.begin(0).unwrap_err(), "LUAU_RUNTIME_ERROR");
+        assert!(jobs.observed().is_some());
+    }
+
     #[test]
     fn errors_and_memory_budget_fail_at_the_next_barrier() {
         for function in ["return function(b)error('test')end", "return function(b)return buffer.create(20000000)end", "while true do end"] {

@@ -6,25 +6,6 @@ use std::path::Path;
 
 use super::{physical_input, projected_frame, projected_raster, texture_cache, without_gpu};
 
-#[derive(serde::Deserialize, serde::Serialize, PartialEq, Eq)]
-#[serde(default, deny_unknown_fields)]
-pub struct JobPolicy {
-    pub mode: JobMode,
-    pub max_workers: u8,
-    pub memory_budget_mb: u16,
-}
-impl Default for JobPolicy {
-    fn default() -> Self {
-        Self { mode: JobMode::Auto, max_workers: 2, memory_budget_mb: 128 }
-    }
-}
-#[derive(serde::Deserialize, serde::Serialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum JobMode {
-    Auto,
-    Inline,
-    Workers,
-}
 #[derive(Default, serde::Deserialize, serde::Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct PresentationSettings {
@@ -62,7 +43,9 @@ pub struct PresentationSettings {
     /// (docs/player-workers.md).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub simulate_ahead: bool,
-    pub job_policy: JobPolicy,
+    /// Gone: the player asks the device how many workers it has room for (docs/jobs.md). Read as before.
+    #[serde(skip_serializing)]
+    pub job_policy: serde::de::IgnoredAny,
     pub interpolation: bool,
     pub interpolate_instances: Vec<String>,
     /// How the production Web player answers recoverable errors (a UI publish

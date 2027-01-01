@@ -2,7 +2,7 @@
 
 Every Web game runs its simulation in a Worker and draws on the page, so a frame
 takes as long as the longer of the two and not their sum. Nothing is declared for
-it and nothing turns it off ([decision 0070](decisions/0070-a-web-game-runs-its-rules-beside-the-page.md)).
+it and nothing turns it off ([decision 0071](decisions/0071-a-web-game-runs-its-rules-beside-the-page.md)).
 The result of a tick shows one frame later than it would on the page. Where no
 Worker opens, or one does not answer within ten seconds, the page runs the
 simulation itself, says `RUNTIME_WORKER_UNAVAILABLE` in the console, and the game

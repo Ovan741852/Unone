@@ -1,6 +1,6 @@
 # What every Luau binding does today (default): written by tests/bindings_golden.rs, read its module doc. Do not edit; do not regenerate during the binding refactor.
 ## baselines and namespaces (keys in next order; reading an unknown member)
-baseline update state 6ec120ee80e9
+baseline update state b325d4450907
 ns update api [tween:table log:function lighting:table save:table shader:table observation:table geometry3d:table material:table random:table bytes:table debug:table physics:table ui:table particle:table profile:table assets:table camera3d:table hostTime:table physics3d:table entity:table fx:table texture:table network:table audio:table effect:table animation:table projected:table jobs:table sprite:table camera:table render:table instances3d:table input:table spatial:table heightfield:table application:table]
 ns update api.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.goldenUnknownMember does not exist. api has: animation, application, assets, audio, bytes, camera, camera3d, debug, effect, entity, fx, geometry3d. Find the right API with: game api search \"golden unknown member\"" tb#5fbe1f16
 ns update api.animation [play:function stop:function]
@@ -87,7 +87,7 @@ ns update api.ui.imageBatch [remove:function define:function]
 ns update api.ui.imageBatch.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.ui.imageBatch.goldenUnknownMember does not exist. api.ui.imageBatch has: define, remove. Find the right API with: game api search \"golden unknown member\"" tb#a29ee4f9
 ns update api.ui.skeleton [info:function create:function]
 ns update api.ui.skeleton.goldenUnknownMember -> ok (nil)
-baseline view state 6ec120ee80e9
+baseline view state b325d4450907
 baseline off state 5d0b2488fe38
 ns off api [tween:table log:function lighting:table save:table shader:table observation:table geometry3d:table material:table random:table bytes:table debug:table physics:table ui:table particle:table profile:table assets:table camera3d:table hostTime:table physics3d:table entity:table fx:table texture:table network:table audio:table effect:table animation:table projected:table jobs:table sprite:table camera:table render:table instances3d:table input:table spatial:table heightfield:table application:table]
 ns off api.goldenUnknownMember -> err error "runtime error: API_UNKNOWN_MEMBER: api.goldenUnknownMember does not exist. api has: animation, application, assets, audio, bytes, camera, camera3d, debug, effect, entity, fx, geometry3d. Find the right API with: game api search \"golden unknown member\"" tb#5fbe1f16
@@ -516,7 +516,7 @@ off application.presenting(boom) -> err error "runtime error: api.application.pr
 off application.presenting(int, int, int) -> err error "runtime error: api.application.presenting: takes no arguments, got 3" tb#9278abd5
 off application:presenting() -> err error "runtime error: api.application.presenting: takes no arguments, got 1" tb#9278abd5
 off application.presenting(extra) -> err error "runtime error: api.application.presenting: takes no arguments, got 1" tb#9278abd5
-update application.requestQuit() -> ok () | state 97bfa70e59d7
+update application.requestQuit() -> ok () | state 1fc9cf6e3ef1
 update application.requestQuit(nil) -> err error "runtime error: api.application.requestQuit: takes no arguments, got 1" tb#9278abd5
 update application.requestQuit(int) -> err error "runtime error: api.application.requestQuit: takes no arguments, got 1" tb#9278abd5
 update application.requestQuit(float) -> err error "runtime error: api.application.requestQuit: takes no arguments, got 1" tb#9278abd5
@@ -4354,10 +4354,10 @@ off audio:getMasterVolume() -> err error "runtime error: SYSTEM_DISABLED: system
 off audio.getMasterVolume(extra) -> err error "runtime error: SYSTEM_DISABLED: system 'audio' is disabled in project.unone.json, so api.audio.getMasterVolume is unavailable. To use it, run game systems set --id audio --enabled true." tb#9278abd5
 update audio.loop() -> err error "runtime error: api.audio.loop: argument 1: expected a string, got nil" tb#9278abd5
 update audio.loop(nil) -> err error "runtime error: api.audio.loop: argument 1: expected a string, got nil" tb#9278abd5
-update audio.loop(int) -> ok ("audio-1") | state b32eb7cad00b
-update audio.loop(float) -> ok ("audio-1") | state 1ea7bde92c6b
-update audio.loop(numstr) -> ok ("audio-1") | state 6643a7978f12
-update audio.loop(id) -> ok ("audio-1") | state 7fdd8091560f
+update audio.loop(int) -> ok ("audio-1") | state 7399a8f1b07c
+update audio.loop(float) -> ok ("audio-1") | state a310ad5ced98
+update audio.loop(numstr) -> ok ("audio-1") | state b407c85ce542
+update audio.loop(id) -> ok ("audio-1") | state e742397f60e8
 update audio.loop(true) -> err error "runtime error: api.audio.loop: argument 1: expected a string, got boolean" tb#9278abd5
 update audio.loop(empty) -> err error "runtime error: api.audio.loop: argument 1: expected a string, got table" tb#9278abd5
 update audio.loop(proxy) -> err error "runtime error: api.audio.loop: argument 1: expected a string, got table" tb#9278abd5
@@ -4385,16 +4385,16 @@ update audio.loop(id, int) -> err error "runtime error: api.audio.loop: argument
 update audio.loop(id, float) -> err error "runtime error: api.audio.loop: argument 2: expected a table, got number" tb#9278abd5
 update audio.loop(id, numstr) -> err error "runtime error: api.audio.loop: argument 2: expected a table, got string" tb#9278abd5
 update audio.loop(id, true) -> err error "runtime error: api.audio.loop: argument 2: expected a table, got boolean" tb#9278abd5
-update audio.loop(id, empty) -> ok ("audio-1") | state 7fdd8091560f
-update audio.loop(id, proxy) -> ok ("audio-1") | log p2.x p2.y p2.volume p2.speed p2.category p2.entity p2.pan | state 7fdd8091560f
+update audio.loop(id, empty) -> ok ("audio-1") | state e742397f60e8
+update audio.loop(id, proxy) -> ok ("audio-1") | log p2.x p2.y p2.volume p2.speed p2.category p2.entity p2.pan | state e742397f60e8
 update audio.loop(id, fn) -> err error "runtime error: api.audio.loop: argument 2: expected a table, got function" tb#9278abd5
 update audio.loop(id, buf) -> err error "runtime error: api.audio.loop: argument 2: expected a table, got buffer" tb#9278abd5
-update audio.loop(id3) -> ok ("audio-1") | state 88a4b189fa69
-update audio.loop(id3, proxy) -> ok ("audio-1") | log p2.x p2.y p2.volume p2.speed p2.category p2.entity p2.pan | state 88a4b189fa69
+update audio.loop(id3) -> ok ("audio-1") | state 55a4c25c71f5
+update audio.loop(id3, proxy) -> ok ("audio-1") | log p2.x p2.y p2.volume p2.speed p2.category p2.entity p2.pan | state 55a4c25c71f5
 update audio.loop(id, numstr, proxy) -> err error "runtime error: api.audio.loop: argument 2: expected a table, got string" tb#9278abd5
 update audio.loop(id, id, proxy) -> err error "runtime error: api.audio.loop: argument 2: expected a table, got string" tb#9278abd5
 update audio.loop(id, int, int) -> err error "runtime error: api.audio.loop: argument 2: expected a table, got number" tb#9278abd5
-update audio.loop(id, proxy, fn) -> ok ("audio-1") | log p2.x p2.y p2.volume p2.speed p2.category p2.entity p2.pan | state 7fdd8091560f
+update audio.loop(id, proxy, fn) -> ok ("audio-1") | log p2.x p2.y p2.volume p2.speed p2.category p2.entity p2.pan | state e742397f60e8
 update audio.loop(proxy, fn) -> err error "runtime error: api.audio.loop: argument 1: expected a string, got table" tb#9278abd5
 update audio.loop(empty, fn) -> err error "runtime error: api.audio.loop: argument 1: expected a string, got table" tb#9278abd5
 update audio.loop(nil, id) -> err error "runtime error: api.audio.loop: argument 1: expected a string, got nil" tb#9278abd5
@@ -4404,7 +4404,7 @@ update audio.loop(id, boom) -> err error "runtime error: GOLDEN_PROXY_RAISED at 
 update audio.loop(boom, boom) -> err error "runtime error: api.audio.loop: argument 1: expected a string, got table" tb#9278abd5
 update audio:loop() -> err error "runtime error: api.audio.loop: argument 1: expected a string, got table" tb#9278abd5
 update audio:loop(id) -> err error "runtime error: api.audio.loop: argument 1: expected a string, got table" tb#9278abd5
-update audio.loop(int, extra) -> ok ("audio-1") | log x.x x.y x.volume x.speed x.category x.entity x.pan | state b32eb7cad00b
+update audio.loop(int, extra) -> ok ("audio-1") | log x.x x.y x.volume x.speed x.category x.entity x.pan | state 7399a8f1b07c
 view audio.loop() -> err error "runtime error: UI_PURE_VIEW: api.audio.loop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view audio.loop(nil) -> err error "runtime error: UI_PURE_VIEW: api.audio.loop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view audio.loop(int) -> err error "runtime error: UI_PURE_VIEW: api.audio.loop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
@@ -4698,10 +4698,10 @@ off audio:pauseAll() -> err error "runtime error: SYSTEM_DISABLED: system 'audio
 off audio.pauseAll(extra) -> err error "runtime error: SYSTEM_DISABLED: system 'audio' is disabled in project.unone.json, so api.audio.pauseAll is unavailable. To use it, run game systems set --id audio --enabled true." tb#9278abd5
 update audio.play() -> err error "runtime error: api.audio.play: argument 1: expected a string, got nil" tb#9278abd5
 update audio.play(nil) -> err error "runtime error: api.audio.play: argument 1: expected a string, got nil" tb#9278abd5
-update audio.play(int) -> ok ("audio-1") | state c52885ea1454
-update audio.play(float) -> ok ("audio-1") | state f79b6129e435
-update audio.play(numstr) -> ok ("audio-1") | state e0c92ef78f73
-update audio.play(id) -> ok ("audio-1") | state 6af1ada36a97
+update audio.play(int) -> ok ("audio-1") | state 395981b5d02d
+update audio.play(float) -> ok ("audio-1") | state e60a814ed781
+update audio.play(numstr) -> ok ("audio-1") | state b14859a2d41b
+update audio.play(id) -> ok ("audio-1") | state 8b648b05db0b
 update audio.play(true) -> err error "runtime error: api.audio.play: argument 1: expected a string, got boolean" tb#9278abd5
 update audio.play(empty) -> err error "runtime error: api.audio.play: argument 1: expected a string, got table" tb#9278abd5
 update audio.play(proxy) -> err error "runtime error: api.audio.play: argument 1: expected a string, got table" tb#9278abd5
@@ -4729,16 +4729,16 @@ update audio.play(id, int) -> err error "runtime error: api.audio.play: argument
 update audio.play(id, float) -> err error "runtime error: api.audio.play: argument 2: expected a table, got number" tb#9278abd5
 update audio.play(id, numstr) -> err error "runtime error: api.audio.play: argument 2: expected a table, got string" tb#9278abd5
 update audio.play(id, true) -> err error "runtime error: api.audio.play: argument 2: expected a table, got boolean" tb#9278abd5
-update audio.play(id, empty) -> ok ("audio-1") | state 6af1ada36a97
-update audio.play(id, proxy) -> ok ("audio-1") | log p2.x p2.y p2.volume p2.speed p2.category p2.entity p2.pan | state 6af1ada36a97
+update audio.play(id, empty) -> ok ("audio-1") | state 8b648b05db0b
+update audio.play(id, proxy) -> ok ("audio-1") | log p2.x p2.y p2.volume p2.speed p2.category p2.entity p2.pan | state 8b648b05db0b
 update audio.play(id, fn) -> err error "runtime error: api.audio.play: argument 2: expected a table, got function" tb#9278abd5
 update audio.play(id, buf) -> err error "runtime error: api.audio.play: argument 2: expected a table, got buffer" tb#9278abd5
-update audio.play(id3) -> ok ("audio-1") | state 88f45debb00b
-update audio.play(id3, proxy) -> ok ("audio-1") | log p2.x p2.y p2.volume p2.speed p2.category p2.entity p2.pan | state 88f45debb00b
+update audio.play(id3) -> ok ("audio-1") | state f11fbf1cb8c5
+update audio.play(id3, proxy) -> ok ("audio-1") | log p2.x p2.y p2.volume p2.speed p2.category p2.entity p2.pan | state f11fbf1cb8c5
 update audio.play(id, numstr, proxy) -> err error "runtime error: api.audio.play: argument 2: expected a table, got string" tb#9278abd5
 update audio.play(id, id, proxy) -> err error "runtime error: api.audio.play: argument 2: expected a table, got string" tb#9278abd5
 update audio.play(id, int, int) -> err error "runtime error: api.audio.play: argument 2: expected a table, got number" tb#9278abd5
-update audio.play(id, proxy, fn) -> ok ("audio-1") | log p2.x p2.y p2.volume p2.speed p2.category p2.entity p2.pan | state 6af1ada36a97
+update audio.play(id, proxy, fn) -> ok ("audio-1") | log p2.x p2.y p2.volume p2.speed p2.category p2.entity p2.pan | state 8b648b05db0b
 update audio.play(proxy, fn) -> err error "runtime error: api.audio.play: argument 1: expected a string, got table" tb#9278abd5
 update audio.play(empty, fn) -> err error "runtime error: api.audio.play: argument 1: expected a string, got table" tb#9278abd5
 update audio.play(nil, id) -> err error "runtime error: api.audio.play: argument 1: expected a string, got nil" tb#9278abd5
@@ -4748,7 +4748,7 @@ update audio.play(id, boom) -> err error "runtime error: GOLDEN_PROXY_RAISED at 
 update audio.play(boom, boom) -> err error "runtime error: api.audio.play: argument 1: expected a string, got table" tb#9278abd5
 update audio:play() -> err error "runtime error: api.audio.play: argument 1: expected a string, got table" tb#9278abd5
 update audio:play(id) -> err error "runtime error: api.audio.play: argument 1: expected a string, got table" tb#9278abd5
-update audio.play(int, extra) -> ok ("audio-1") | log x.x x.y x.volume x.speed x.category x.entity x.pan | state c52885ea1454
+update audio.play(int, extra) -> ok ("audio-1") | log x.x x.y x.volume x.speed x.category x.entity x.pan | state 395981b5d02d
 view audio.play() -> err error "runtime error: UI_PURE_VIEW: api.audio.play changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view audio.play(nil) -> err error "runtime error: UI_PURE_VIEW: api.audio.play changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view audio.play(int) -> err error "runtime error: UI_PURE_VIEW: api.audio.play changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
@@ -5610,10 +5610,10 @@ off audio:stopAll() -> err error "runtime error: SYSTEM_DISABLED: system 'audio'
 off audio.stopAll(extra) -> err error "runtime error: SYSTEM_DISABLED: system 'audio' is disabled in project.unone.json, so api.audio.stopAll is unavailable. To use it, run game systems set --id audio --enabled true." tb#9278abd5
 update audio.voice() -> err error "runtime error: api.audio.voice: argument 1: expected a string, got nil" tb#9278abd5
 update audio.voice(nil) -> err error "runtime error: api.audio.voice: argument 1: expected a string, got nil" tb#9278abd5
-update audio.voice(int) -> ok ("audio-1") | state a01af45f450e
-update audio.voice(float) -> ok ("audio-1") | state e72be892ae39
-update audio.voice(numstr) -> ok ("audio-1") | state 2d633cbd655d
-update audio.voice(id) -> ok ("audio-1") | state bb7f006d98fc
+update audio.voice(int) -> ok ("audio-1") | state 8bfa4b3c7a48
+update audio.voice(float) -> ok ("audio-1") | state d870bc79070f
+update audio.voice(numstr) -> ok ("audio-1") | state 1597696bfb68
+update audio.voice(id) -> ok ("audio-1") | state 38b1a3099d85
 update audio.voice(true) -> err error "runtime error: api.audio.voice: argument 1: expected a string, got boolean" tb#9278abd5
 update audio.voice(empty) -> err error "runtime error: api.audio.voice: argument 1: expected a string, got table" tb#9278abd5
 update audio.voice(proxy) -> err error "runtime error: api.audio.voice: argument 1: expected a string, got table" tb#9278abd5
@@ -5641,16 +5641,16 @@ update audio.voice(id, int) -> err error "runtime error: api.audio.voice: argume
 update audio.voice(id, float) -> err error "runtime error: api.audio.voice: argument 2: expected a table, got number" tb#9278abd5
 update audio.voice(id, numstr) -> err error "runtime error: api.audio.voice: argument 2: expected a table, got string" tb#9278abd5
 update audio.voice(id, true) -> err error "runtime error: api.audio.voice: argument 2: expected a table, got boolean" tb#9278abd5
-update audio.voice(id, empty) -> ok ("audio-1") | state bb7f006d98fc
-update audio.voice(id, proxy) -> ok ("audio-1") | log p2.x p2.y p2.volume p2.speed p2.category p2.entity p2.pan | state bb7f006d98fc
+update audio.voice(id, empty) -> ok ("audio-1") | state 38b1a3099d85
+update audio.voice(id, proxy) -> ok ("audio-1") | log p2.x p2.y p2.volume p2.speed p2.category p2.entity p2.pan | state 38b1a3099d85
 update audio.voice(id, fn) -> err error "runtime error: api.audio.voice: argument 2: expected a table, got function" tb#9278abd5
 update audio.voice(id, buf) -> err error "runtime error: api.audio.voice: argument 2: expected a table, got buffer" tb#9278abd5
-update audio.voice(id3) -> ok ("audio-1") | state 3c8a4ec5c7d7
-update audio.voice(id3, proxy) -> ok ("audio-1") | log p2.x p2.y p2.volume p2.speed p2.category p2.entity p2.pan | state 3c8a4ec5c7d7
+update audio.voice(id3) -> ok ("audio-1") | state 0114ce45eb9b
+update audio.voice(id3, proxy) -> ok ("audio-1") | log p2.x p2.y p2.volume p2.speed p2.category p2.entity p2.pan | state 0114ce45eb9b
 update audio.voice(id, numstr, proxy) -> err error "runtime error: api.audio.voice: argument 2: expected a table, got string" tb#9278abd5
 update audio.voice(id, id, proxy) -> err error "runtime error: api.audio.voice: argument 2: expected a table, got string" tb#9278abd5
 update audio.voice(id, int, int) -> err error "runtime error: api.audio.voice: argument 2: expected a table, got number" tb#9278abd5
-update audio.voice(id, proxy, fn) -> ok ("audio-1") | log p2.x p2.y p2.volume p2.speed p2.category p2.entity p2.pan | state bb7f006d98fc
+update audio.voice(id, proxy, fn) -> ok ("audio-1") | log p2.x p2.y p2.volume p2.speed p2.category p2.entity p2.pan | state 38b1a3099d85
 update audio.voice(proxy, fn) -> err error "runtime error: api.audio.voice: argument 1: expected a string, got table" tb#9278abd5
 update audio.voice(empty, fn) -> err error "runtime error: api.audio.voice: argument 1: expected a string, got table" tb#9278abd5
 update audio.voice(nil, id) -> err error "runtime error: api.audio.voice: argument 1: expected a string, got nil" tb#9278abd5
@@ -5660,7 +5660,7 @@ update audio.voice(id, boom) -> err error "runtime error: GOLDEN_PROXY_RAISED at
 update audio.voice(boom, boom) -> err error "runtime error: api.audio.voice: argument 1: expected a string, got table" tb#9278abd5
 update audio:voice() -> err error "runtime error: api.audio.voice: argument 1: expected a string, got table" tb#9278abd5
 update audio:voice(id) -> err error "runtime error: api.audio.voice: argument 1: expected a string, got table" tb#9278abd5
-update audio.voice(int, extra) -> ok ("audio-1") | log x.x x.y x.volume x.speed x.category x.entity x.pan | state a01af45f450e
+update audio.voice(int, extra) -> ok ("audio-1") | log x.x x.y x.volume x.speed x.category x.entity x.pan | state 8bfa4b3c7a48
 view audio.voice() -> err error "runtime error: UI_PURE_VIEW: api.audio.voice changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view audio.voice(nil) -> err error "runtime error: UI_PURE_VIEW: api.audio.voice changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view audio.voice(int) -> err error "runtime error: UI_PURE_VIEW: api.audio.voice changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
@@ -7310,27 +7310,27 @@ off camera.setTransform(int, int, int) -> err error "runtime error: api.camera.s
 off camera:setTransform() -> err error "runtime error: OPTION_UNKNOWN_FIELD: camera.setTransform does not accept 'setPosition'; allowed fields: projection, position, target, orthographicSize, fovDegrees, curvature, rect, handedness, up" tb#9278abd5
 update camera.setZoom() -> err error "runtime error: api.camera.setZoom: argument 1: expected a number, got nil" tb#9278abd5
 update camera.setZoom(nil) -> err error "runtime error: api.camera.setZoom: argument 1: expected a number, got nil" tb#9278abd5
-update camera.setZoom(int) -> ok () | state bb5908166817
-update camera.setZoom(float) -> ok () | state 7932e24871af
-update camera.setZoom(numstr) -> ok () | state abb67ba8b9db
+update camera.setZoom(int) -> ok () | state afdd43977e7c
+update camera.setZoom(float) -> ok () | state ff2a59ff2900
+update camera.setZoom(numstr) -> ok () | state e32020e85c90
 update camera.setZoom(id) -> err error "runtime error: api.camera.setZoom: argument 1: expected a number, got string" tb#9278abd5
 update camera.setZoom(true) -> err error "runtime error: api.camera.setZoom: argument 1: expected a number, got boolean" tb#9278abd5
 update camera.setZoom(empty) -> err error "runtime error: api.camera.setZoom: argument 1: expected a number, got table" tb#9278abd5
 update camera.setZoom(proxy) -> err error "runtime error: api.camera.setZoom: argument 1: expected a number, got table" tb#9278abd5
 update camera.setZoom(fn) -> err error "runtime error: api.camera.setZoom: argument 1: expected a number, got function" tb#9278abd5
 update camera.setZoom(nil, nil) -> err error "runtime error: api.camera.setZoom: argument 1: expected a number, got nil" tb#9278abd5
-update camera.setZoom(int, int) -> ok () | state bb5908166817
-update camera.setZoom(float, float) -> ok () | state 7932e24871af
-update camera.setZoom(numstr, numstr) -> ok () | state abb67ba8b9db
+update camera.setZoom(int, int) -> ok () | state afdd43977e7c
+update camera.setZoom(float, float) -> ok () | state ff2a59ff2900
+update camera.setZoom(numstr, numstr) -> ok () | state e32020e85c90
 update camera.setZoom(id, id) -> err error "runtime error: api.camera.setZoom: argument 1: expected a number, got string" tb#9278abd5
 update camera.setZoom(true, true) -> err error "runtime error: api.camera.setZoom: argument 1: expected a number, got boolean" tb#9278abd5
 update camera.setZoom(empty, empty) -> err error "runtime error: api.camera.setZoom: argument 1: expected a number, got table" tb#9278abd5
 update camera.setZoom(proxy, proxy) -> err error "runtime error: api.camera.setZoom: argument 1: expected a number, got table" tb#9278abd5
 update camera.setZoom(fn, fn) -> err error "runtime error: api.camera.setZoom: argument 1: expected a number, got function" tb#9278abd5
 update camera.setZoom(nil, nil, nil) -> err error "runtime error: api.camera.setZoom: argument 1: expected a number, got nil" tb#9278abd5
-update camera.setZoom(int, int, int) -> ok () | state bb5908166817
-update camera.setZoom(float, float, float) -> ok () | state 7932e24871af
-update camera.setZoom(numstr, numstr, numstr) -> ok () | state abb67ba8b9db
+update camera.setZoom(int, int, int) -> ok () | state afdd43977e7c
+update camera.setZoom(float, float, float) -> ok () | state ff2a59ff2900
+update camera.setZoom(numstr, numstr, numstr) -> ok () | state e32020e85c90
 update camera.setZoom(id, id, id) -> err error "runtime error: api.camera.setZoom: argument 1: expected a number, got string" tb#9278abd5
 update camera.setZoom(true, true, true) -> err error "runtime error: api.camera.setZoom: argument 1: expected a number, got boolean" tb#9278abd5
 update camera.setZoom(empty, empty, empty) -> err error "runtime error: api.camera.setZoom: argument 1: expected a number, got table" tb#9278abd5
@@ -7354,13 +7354,13 @@ update camera.setZoom(id, proxy, fn) -> err error "runtime error: api.camera.set
 update camera.setZoom(proxy, fn) -> err error "runtime error: api.camera.setZoom: argument 1: expected a number, got table" tb#9278abd5
 update camera.setZoom(empty, fn) -> err error "runtime error: api.camera.setZoom: argument 1: expected a number, got table" tb#9278abd5
 update camera.setZoom(nil, id) -> err error "runtime error: api.camera.setZoom: argument 1: expected a number, got nil" tb#9278abd5
-update camera.setZoom(numstr, buf) -> ok () | state abb67ba8b9db
+update camera.setZoom(numstr, buf) -> ok () | state e32020e85c90
 update camera.setZoom(boom) -> err error "runtime error: api.camera.setZoom: argument 1: expected a number, got table" tb#9278abd5
 update camera.setZoom(id, boom) -> err error "runtime error: api.camera.setZoom: argument 1: expected a number, got string" tb#9278abd5
 update camera.setZoom(boom, boom) -> err error "runtime error: api.camera.setZoom: argument 1: expected a number, got table" tb#9278abd5
 update camera:setZoom() -> err error "runtime error: api.camera.setZoom: argument 1: expected a number, got table" tb#9278abd5
 update camera:setZoom(id) -> err error "runtime error: api.camera.setZoom: argument 1: expected a number, got table" tb#9278abd5
-update camera.setZoom(int, extra) -> ok () | state bb5908166817
+update camera.setZoom(int, extra) -> ok () | state afdd43977e7c
 view camera.setZoom() -> err error "runtime error: UI_PURE_VIEW: api.camera.setZoom changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view camera.setZoom(nil) -> err error "runtime error: UI_PURE_VIEW: api.camera.setZoom changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view camera.setZoom(int) -> err error "runtime error: UI_PURE_VIEW: api.camera.setZoom changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
@@ -8097,10 +8097,10 @@ off debug.set(int, int, int) -> err error "runtime error: DEBUG_UNGUARDED: wrap 
 off debug:set() -> err error "bad argument #1: error converting Lua table to String (expected string or number)" tb#9278abd5
 update effect.spawn() -> err error "runtime error: api.effect.spawn: argument 1: expected a string, got nil" tb#9278abd5
 update effect.spawn(nil) -> err error "runtime error: api.effect.spawn: argument 1: expected a string, got nil" tb#9278abd5
-update effect.spawn(int) -> ok ("effect-1") | state a133a7314fda
-update effect.spawn(float) -> ok ("effect-1") | state 7f7f8f0a0f79
-update effect.spawn(numstr) -> ok ("effect-1") | state 2837ab7573d4
-update effect.spawn(id) -> ok ("effect-1") | state 5f81dabf42b1
+update effect.spawn(int) -> ok ("effect-1") | state 92c0749c4029
+update effect.spawn(float) -> ok ("effect-1") | state 3716a478a0a1
+update effect.spawn(numstr) -> ok ("effect-1") | state ac2129ebb8a6
+update effect.spawn(id) -> ok ("effect-1") | state 750f1a42dd8d
 update effect.spawn(true) -> err error "runtime error: api.effect.spawn: argument 1: expected a string, got boolean" tb#9278abd5
 update effect.spawn(empty) -> err error "runtime error: api.effect.spawn: argument 1: expected a string, got table" tb#9278abd5
 update effect.spawn(proxy) -> err error "runtime error: api.effect.spawn: argument 1: expected a string, got table" tb#9278abd5
@@ -8128,16 +8128,16 @@ update effect.spawn(id, int) -> err error "runtime error: api.effect.spawn: argu
 update effect.spawn(id, float) -> err error "runtime error: api.effect.spawn: argument 2: expected a table, got number" tb#9278abd5
 update effect.spawn(id, numstr) -> err error "runtime error: api.effect.spawn: argument 2: expected a table, got string" tb#9278abd5
 update effect.spawn(id, true) -> err error "runtime error: api.effect.spawn: argument 2: expected a table, got boolean" tb#9278abd5
-update effect.spawn(id, empty) -> ok ("effect-1") | state 5f81dabf42b1
-update effect.spawn(id, proxy) -> ok ("effect-1") | log p2.x p2.y p2.scale p2.rotation | state 5f81dabf42b1
+update effect.spawn(id, empty) -> ok ("effect-1") | state 750f1a42dd8d
+update effect.spawn(id, proxy) -> ok ("effect-1") | log p2.x p2.y p2.scale p2.rotation | state 750f1a42dd8d
 update effect.spawn(id, fn) -> err error "runtime error: api.effect.spawn: argument 2: expected a table, got function" tb#9278abd5
 update effect.spawn(id, buf) -> err error "runtime error: api.effect.spawn: argument 2: expected a table, got buffer" tb#9278abd5
-update effect.spawn(id3) -> ok ("effect-1") | state 6475fe970caa
-update effect.spawn(id3, proxy) -> ok ("effect-1") | log p2.x p2.y p2.scale p2.rotation | state 6475fe970caa
+update effect.spawn(id3) -> ok ("effect-1") | state b732aeaebd5a
+update effect.spawn(id3, proxy) -> ok ("effect-1") | log p2.x p2.y p2.scale p2.rotation | state b732aeaebd5a
 update effect.spawn(id, numstr, proxy) -> err error "runtime error: api.effect.spawn: argument 2: expected a table, got string" tb#9278abd5
 update effect.spawn(id, id, proxy) -> err error "runtime error: api.effect.spawn: argument 2: expected a table, got string" tb#9278abd5
 update effect.spawn(id, int, int) -> err error "runtime error: api.effect.spawn: argument 2: expected a table, got number" tb#9278abd5
-update effect.spawn(id, proxy, fn) -> ok ("effect-1") | log p2.x p2.y p2.scale p2.rotation | state 5f81dabf42b1
+update effect.spawn(id, proxy, fn) -> ok ("effect-1") | log p2.x p2.y p2.scale p2.rotation | state 750f1a42dd8d
 update effect.spawn(proxy, fn) -> err error "runtime error: api.effect.spawn: argument 1: expected a string, got table" tb#9278abd5
 update effect.spawn(empty, fn) -> err error "runtime error: api.effect.spawn: argument 1: expected a string, got table" tb#9278abd5
 update effect.spawn(nil, id) -> err error "runtime error: api.effect.spawn: argument 1: expected a string, got nil" tb#9278abd5
@@ -8147,7 +8147,7 @@ update effect.spawn(id, boom) -> err error "runtime error: GOLDEN_PROXY_RAISED a
 update effect.spawn(boom, boom) -> err error "runtime error: api.effect.spawn: argument 1: expected a string, got table" tb#9278abd5
 update effect:spawn() -> err error "runtime error: api.effect.spawn: argument 1: expected a string, got table" tb#9278abd5
 update effect:spawn(id) -> err error "runtime error: api.effect.spawn: argument 1: expected a string, got table" tb#9278abd5
-update effect.spawn(int, extra) -> ok ("effect-1") | log x.x x.y x.scale x.rotation | state a133a7314fda
+update effect.spawn(int, extra) -> ok ("effect-1") | log x.x x.y x.scale x.rotation | state 92c0749c4029
 view effect.spawn() -> err error "runtime error: UI_PURE_VIEW: api.effect.spawn changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view effect.spawn(nil) -> err error "runtime error: UI_PURE_VIEW: api.effect.spawn changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view effect.spawn(int) -> err error "runtime error: UI_PURE_VIEW: api.effect.spawn changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
@@ -8330,7 +8330,7 @@ update entity.despawn(nil) -> err error "runtime error: api.entity.despawn: argu
 update entity.despawn(int) -> err error "runtime error: Entity '3' does not exist; cannot remove it." tb#9278abd5
 update entity.despawn(float) -> err error "runtime error: Entity '1.5' does not exist; cannot remove it." tb#9278abd5
 update entity.despawn(numstr) -> err error "runtime error: Entity '2' does not exist; cannot remove it." tb#9278abd5
-update entity.despawn(id) -> ok () | state dccece5aa1c5
+update entity.despawn(id) -> ok () | state 91cc9c11ab38
 update entity.despawn(true) -> err error "runtime error: api.entity.despawn: argument 1: expected a string, got boolean" tb#9278abd5
 update entity.despawn(empty) -> err error "runtime error: api.entity.despawn: argument 1: expected a string, got table" tb#9278abd5
 update entity.despawn(proxy) -> err error "runtime error: api.entity.despawn: argument 1: expected a string, got table" tb#9278abd5
@@ -8339,7 +8339,7 @@ update entity.despawn(nil, nil) -> err error "runtime error: api.entity.despawn:
 update entity.despawn(int, int) -> err error "runtime error: Entity '3' does not exist; cannot remove it." tb#9278abd5
 update entity.despawn(float, float) -> err error "runtime error: Entity '1.5' does not exist; cannot remove it." tb#9278abd5
 update entity.despawn(numstr, numstr) -> err error "runtime error: Entity '2' does not exist; cannot remove it." tb#9278abd5
-update entity.despawn(id, id) -> ok () | state dccece5aa1c5
+update entity.despawn(id, id) -> ok () | state 91cc9c11ab38
 update entity.despawn(true, true) -> err error "runtime error: api.entity.despawn: argument 1: expected a string, got boolean" tb#9278abd5
 update entity.despawn(empty, empty) -> err error "runtime error: api.entity.despawn: argument 1: expected a string, got table" tb#9278abd5
 update entity.despawn(proxy, proxy) -> err error "runtime error: api.entity.despawn: argument 1: expected a string, got table" tb#9278abd5
@@ -8348,36 +8348,36 @@ update entity.despawn(nil, nil, nil) -> err error "runtime error: api.entity.des
 update entity.despawn(int, int, int) -> err error "runtime error: Entity '3' does not exist; cannot remove it." tb#9278abd5
 update entity.despawn(float, float, float) -> err error "runtime error: Entity '1.5' does not exist; cannot remove it." tb#9278abd5
 update entity.despawn(numstr, numstr, numstr) -> err error "runtime error: Entity '2' does not exist; cannot remove it." tb#9278abd5
-update entity.despawn(id, id, id) -> ok () | state dccece5aa1c5
+update entity.despawn(id, id, id) -> ok () | state 91cc9c11ab38
 update entity.despawn(true, true, true) -> err error "runtime error: api.entity.despawn: argument 1: expected a string, got boolean" tb#9278abd5
 update entity.despawn(empty, empty, empty) -> err error "runtime error: api.entity.despawn: argument 1: expected a string, got table" tb#9278abd5
 update entity.despawn(proxy, proxy, proxy) -> err error "runtime error: api.entity.despawn: argument 1: expected a string, got table" tb#9278abd5
 update entity.despawn(fn, fn, fn) -> err error "runtime error: api.entity.despawn: argument 1: expected a string, got function" tb#9278abd5
 update entity.despawn(buf) -> err error "runtime error: api.entity.despawn: argument 1: expected a string, got buffer" tb#9278abd5
-update entity.despawn(id, int) -> ok () | state dccece5aa1c5
-update entity.despawn(id, float) -> ok () | state dccece5aa1c5
-update entity.despawn(id, numstr) -> ok () | state dccece5aa1c5
-update entity.despawn(id, true) -> ok () | state dccece5aa1c5
-update entity.despawn(id, empty) -> ok () | state dccece5aa1c5
-update entity.despawn(id, proxy) -> ok () | state dccece5aa1c5
-update entity.despawn(id, fn) -> ok () | state dccece5aa1c5
-update entity.despawn(id, buf) -> ok () | state dccece5aa1c5
-update entity.despawn(id3) -> ok () | state a757142d835c
-update entity.despawn(id3, proxy) -> ok () | state a757142d835c
-update entity.despawn(id, numstr, proxy) -> ok () | state dccece5aa1c5
-update entity.despawn(id, id, proxy) -> ok () | state dccece5aa1c5
-update entity.despawn(id, int, int) -> ok () | state dccece5aa1c5
-update entity.despawn(id, proxy, fn) -> ok () | state dccece5aa1c5
+update entity.despawn(id, int) -> ok () | state 91cc9c11ab38
+update entity.despawn(id, float) -> ok () | state 91cc9c11ab38
+update entity.despawn(id, numstr) -> ok () | state 91cc9c11ab38
+update entity.despawn(id, true) -> ok () | state 91cc9c11ab38
+update entity.despawn(id, empty) -> ok () | state 91cc9c11ab38
+update entity.despawn(id, proxy) -> ok () | state 91cc9c11ab38
+update entity.despawn(id, fn) -> ok () | state 91cc9c11ab38
+update entity.despawn(id, buf) -> ok () | state 91cc9c11ab38
+update entity.despawn(id3) -> ok () | state 72f845184b40
+update entity.despawn(id3, proxy) -> ok () | state 72f845184b40
+update entity.despawn(id, numstr, proxy) -> ok () | state 91cc9c11ab38
+update entity.despawn(id, id, proxy) -> ok () | state 91cc9c11ab38
+update entity.despawn(id, int, int) -> ok () | state 91cc9c11ab38
+update entity.despawn(id, proxy, fn) -> ok () | state 91cc9c11ab38
 update entity.despawn(proxy, fn) -> err error "runtime error: api.entity.despawn: argument 1: expected a string, got table" tb#9278abd5
 update entity.despawn(empty, fn) -> err error "runtime error: api.entity.despawn: argument 1: expected a string, got table" tb#9278abd5
 update entity.despawn(nil, id) -> err error "runtime error: api.entity.despawn: argument 1: expected a string, got nil" tb#9278abd5
 update entity.despawn(numstr, buf) -> err error "runtime error: Entity '2' does not exist; cannot remove it." tb#9278abd5
 update entity.despawn(boom) -> err error "runtime error: api.entity.despawn: argument 1: expected a string, got table" tb#9278abd5
-update entity.despawn(id, boom) -> ok () | state dccece5aa1c5
+update entity.despawn(id, boom) -> ok () | state 91cc9c11ab38
 update entity.despawn(boom, boom) -> err error "runtime error: api.entity.despawn: argument 1: expected a string, got table" tb#9278abd5
 update entity:despawn() -> err error "runtime error: api.entity.despawn: argument 1: expected a string, got table" tb#9278abd5
 update entity:despawn(id) -> err error "runtime error: api.entity.despawn: argument 1: expected a string, got table" tb#9278abd5
-update entity.despawn(id, extra) -> ok () | state dccece5aa1c5
+update entity.despawn(id, extra) -> ok () | state 91cc9c11ab38
 view entity.despawn() -> err error "runtime error: UI_PURE_VIEW: api.entity.despawn changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view entity.despawn(nil) -> err error "runtime error: UI_PURE_VIEW: api.entity.despawn changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view entity.despawn(int) -> err error "runtime error: UI_PURE_VIEW: api.entity.despawn changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
@@ -9239,7 +9239,7 @@ update entity.setSprite(nil) -> err error "runtime error: api.entity.setSprite: 
 update entity.setSprite(int) -> err error "runtime error: Entity '3' does not exist." tb#9278abd5
 update entity.setSprite(float) -> err error "runtime error: Entity '1.5' does not exist." tb#9278abd5
 update entity.setSprite(numstr) -> err error "runtime error: Entity '2' does not exist." tb#9278abd5
-update entity.setSprite(id) -> ok () | state 3b372d8a081a
+update entity.setSprite(id) -> ok () | state cfaba633b2d0
 update entity.setSprite(true) -> err error "runtime error: api.entity.setSprite: argument 1: expected a string, got boolean" tb#9278abd5
 update entity.setSprite(empty) -> err error "runtime error: api.entity.setSprite: argument 1: expected a string, got table" tb#9278abd5
 update entity.setSprite(proxy) -> err error "runtime error: api.entity.setSprite: argument 1: expected a string, got table" tb#9278abd5
@@ -9465,7 +9465,7 @@ update entity.setSpriteVisible(nil) -> err error "runtime error: api.entity.setS
 update entity.setSpriteVisible(int) -> err error "runtime error: Entity '3' does not exist; cannot set sprite visibility." tb#9278abd5
 update entity.setSpriteVisible(float) -> err error "runtime error: Entity '1.5' does not exist; cannot set sprite visibility." tb#9278abd5
 update entity.setSpriteVisible(numstr) -> err error "runtime error: Entity '2' does not exist; cannot set sprite visibility." tb#9278abd5
-update entity.setSpriteVisible(id) -> ok () | state 61be31d8e4e1
+update entity.setSpriteVisible(id) -> ok () | state d8c05efecc02
 update entity.setSpriteVisible(true) -> err error "runtime error: api.entity.setSpriteVisible: argument 1: expected a string, got boolean" tb#9278abd5
 update entity.setSpriteVisible(empty) -> err error "runtime error: api.entity.setSpriteVisible: argument 1: expected a string, got table" tb#9278abd5
 update entity.setSpriteVisible(proxy) -> err error "runtime error: api.entity.setSpriteVisible: argument 1: expected a string, got table" tb#9278abd5
@@ -9912,10 +9912,10 @@ off entity.setVelocity(int, int, int) -> err error "runtime error: api.entity.se
 off entity:setVelocity() -> err error "runtime error: api.entity.setVelocity: argument 1: expected a string, got table" tb#9278abd5
 update entity.spawn() -> err error "runtime error: api.entity.spawn: argument 1: expected a string, got nil" tb#9278abd5
 update entity.spawn(nil) -> err error "runtime error: api.entity.spawn: argument 1: expected a string, got nil" tb#9278abd5
-update entity.spawn(int) -> ok ("3") | state 1d1ccde51391
-update entity.spawn(float) -> ok ("1.5") | state 72366e71dec2
-update entity.spawn(numstr) -> ok ("2") | state b213e88e683e
-update entity.spawn(id) -> ok ("golden_2") | state 2a910aaa5a8b
+update entity.spawn(int) -> ok ("3") | state d229251e0c2f
+update entity.spawn(float) -> ok ("1.5") | state d1e7e8d2c9c1
+update entity.spawn(numstr) -> ok ("2") | state ff8fe181a9fd
+update entity.spawn(id) -> ok ("golden_2") | state 5fcd993ab741
 update entity.spawn(true) -> err error "runtime error: api.entity.spawn: argument 1: expected a string, got boolean" tb#9278abd5
 update entity.spawn(empty) -> err error "runtime error: api.entity.spawn: argument 1: expected a string, got table" tb#9278abd5
 update entity.spawn(proxy) -> err error "runtime error: api.entity.spawn: argument 1: expected a string, got table" tb#9278abd5
@@ -9943,26 +9943,26 @@ update entity.spawn(id, int) -> err error "runtime error: ENTITY_COMPONENTS_INVA
 update entity.spawn(id, float) -> err error "runtime error: ENTITY_COMPONENTS_INVALID: components must be a table of scene entity fields" tb#9278abd5
 update entity.spawn(id, numstr) -> err error "runtime error: ENTITY_COMPONENTS_INVALID: components must be a table of scene entity fields" tb#9278abd5
 update entity.spawn(id, true) -> err error "runtime error: ENTITY_COMPONENTS_INVALID: components must be a table of scene entity fields" tb#9278abd5
-update entity.spawn(id, empty) -> ok ("golden_2") | state 2a910aaa5a8b
-update entity.spawn(id, proxy) -> ok ("golden_2") | state 2a910aaa5a8b
+update entity.spawn(id, empty) -> ok ("golden_2") | state 5fcd993ab741
+update entity.spawn(id, proxy) -> ok ("golden_2") | state 5fcd993ab741
 update entity.spawn(id, fn) -> err error "runtime error: observation value kind 'function' is not serializable" tb#9278abd5
 update entity.spawn(id, buf) -> err error "runtime error: observation value kind 'buffer' is not serializable" tb#9278abd5
-update entity.spawn(id3) -> ok ("golden3d_2") | state f098e27c4fc3
-update entity.spawn(id3, proxy) -> ok ("golden3d_2") | state f098e27c4fc3
+update entity.spawn(id3) -> ok ("golden3d_2") | state d0d83e7a0aa6
+update entity.spawn(id3, proxy) -> ok ("golden3d_2") | state d0d83e7a0aa6
 update entity.spawn(id, numstr, proxy) -> err error "runtime error: ENTITY_COMPONENTS_INVALID: components must be a table of scene entity fields" tb#9278abd5
 update entity.spawn(id, id, proxy) -> err error "runtime error: ENTITY_COMPONENTS_INVALID: components must be a table of scene entity fields" tb#9278abd5
 update entity.spawn(id, int, int) -> err error "runtime error: ENTITY_COMPONENTS_INVALID: components must be a table of scene entity fields" tb#9278abd5
-update entity.spawn(id, proxy, fn) -> ok ("golden_2") | state 2a910aaa5a8b
+update entity.spawn(id, proxy, fn) -> ok ("golden_2") | state 5fcd993ab741
 update entity.spawn(proxy, fn) -> err error "runtime error: api.entity.spawn: argument 1: expected a string, got table" tb#9278abd5
 update entity.spawn(empty, fn) -> err error "runtime error: api.entity.spawn: argument 1: expected a string, got table" tb#9278abd5
 update entity.spawn(nil, id) -> err error "runtime error: api.entity.spawn: argument 1: expected a string, got nil" tb#9278abd5
 update entity.spawn(numstr, buf) -> err error "runtime error: observation value kind 'buffer' is not serializable" tb#9278abd5
 update entity.spawn(boom) -> err error "runtime error: api.entity.spawn: argument 1: expected a string, got table" tb#9278abd5
-update entity.spawn(id, boom) -> ok ("golden_2") | state 2a910aaa5a8b
+update entity.spawn(id, boom) -> ok ("golden_2") | state 5fcd993ab741
 update entity.spawn(boom, boom) -> err error "runtime error: api.entity.spawn: argument 1: expected a string, got table" tb#9278abd5
 update entity:spawn() -> err error "runtime error: api.entity.spawn: argument 1: expected a string, got table" tb#9278abd5
 update entity:spawn(id) -> err error "runtime error: api.entity.spawn: argument 1: expected a string, got table" tb#9278abd5
-update entity.spawn(int, extra) -> ok ("3") | state 1d1ccde51391
+update entity.spawn(int, extra) -> ok ("3") | state d229251e0c2f
 view entity.spawn() -> err error "runtime error: UI_PURE_VIEW: api.entity.spawn changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view entity.spawn(nil) -> err error "runtime error: UI_PURE_VIEW: api.entity.spawn changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view entity.spawn(int) -> err error "runtime error: UI_PURE_VIEW: api.entity.spawn changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
@@ -14549,13 +14549,13 @@ view jobs.cancel(id, boom) -> err error "runtime error: UI_PURE_VIEW: api.jobs.c
 view jobs.cancel(boom, boom) -> err error "runtime error: UI_PURE_VIEW: api.jobs.cancel changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view jobs:cancel() -> err error "runtime error: UI_PURE_VIEW: api.jobs.cancel changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view jobs:cancel(id) -> err error "runtime error: UI_PURE_VIEW: api.jobs.cancel changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
-off jobs.cancel() -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.cancel is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs.cancel(id) -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.cancel is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs.cancel(proxy) -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.cancel is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs.cancel(id, proxy) -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.cancel is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs.cancel(boom) -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.cancel is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs.cancel(int, int, int) -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.cancel is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs:cancel() -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.cancel is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
+off jobs.cancel() -> err error "runtime error: api.jobs.cancel: argument 1: expected a string, got nil" tb#9278abd5
+off jobs.cancel(id) -> err error "runtime error: JOB_HANDLE_INVALID: inspect the jobs contract with game api search jobs --json" tb#9278abd5
+off jobs.cancel(proxy) -> err error "runtime error: api.jobs.cancel: argument 1: expected a string, got table" tb#9278abd5
+off jobs.cancel(id, proxy) -> err error "runtime error: JOB_HANDLE_INVALID: inspect the jobs contract with game api search jobs --json" tb#9278abd5
+off jobs.cancel(boom) -> err error "runtime error: api.jobs.cancel: argument 1: expected a string, got table" tb#9278abd5
+off jobs.cancel(int, int, int) -> err error "runtime error: JOB_HANDLE_INVALID: inspect the jobs contract with game api search jobs --json" tb#9278abd5
+off jobs:cancel() -> err error "runtime error: api.jobs.cancel: argument 1: expected a string, got table" tb#9278abd5
 update jobs.register() -> err error "runtime error: api.jobs.register: argument 1: expected a string, got nil" tb#9278abd5
 update jobs.register(nil) -> err error "runtime error: api.jobs.register: argument 1: expected a string, got nil" tb#9278abd5
 update jobs.register(int) -> err error "runtime error: api.jobs.register: argument 2: expected a string, got nil" tb#9278abd5
@@ -14661,65 +14661,65 @@ view jobs.register(id, boom) -> err error "runtime error: UI_PURE_VIEW: api.jobs
 view jobs.register(boom, boom) -> err error "runtime error: UI_PURE_VIEW: api.jobs.register changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view jobs:register() -> err error "runtime error: UI_PURE_VIEW: api.jobs.register changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view jobs:register(id) -> err error "runtime error: UI_PURE_VIEW: api.jobs.register changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
-off jobs.register() -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.register is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs.register(id) -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.register is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs.register(proxy) -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.register is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs.register(id, proxy) -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.register is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs.register(boom) -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.register is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs.register(int, int, int) -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.register is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs:register() -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.register is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-update jobs.reset() -> ok () | state 8c26c13117e5
-update jobs.reset(nil) -> err error "runtime error: api.jobs.reset: takes no arguments, got 1" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(int) -> err error "runtime error: api.jobs.reset: takes no arguments, got 1" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(float) -> err error "runtime error: api.jobs.reset: takes no arguments, got 1" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(numstr) -> err error "runtime error: api.jobs.reset: takes no arguments, got 1" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(id) -> err error "runtime error: api.jobs.reset: takes no arguments, got 1" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(true) -> err error "runtime error: api.jobs.reset: takes no arguments, got 1" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(empty) -> err error "runtime error: api.jobs.reset: takes no arguments, got 1" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(proxy) -> err error "runtime error: api.jobs.reset: takes no arguments, got 1" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(fn) -> err error "runtime error: api.jobs.reset: takes no arguments, got 1" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(nil, nil) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(int, int) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(float, float) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(numstr, numstr) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(id, id) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(true, true) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(empty, empty) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(proxy, proxy) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(fn, fn) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(nil, nil, nil) -> err error "runtime error: api.jobs.reset: takes no arguments, got 3" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(int, int, int) -> err error "runtime error: api.jobs.reset: takes no arguments, got 3" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(float, float, float) -> err error "runtime error: api.jobs.reset: takes no arguments, got 3" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(numstr, numstr, numstr) -> err error "runtime error: api.jobs.reset: takes no arguments, got 3" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(id, id, id) -> err error "runtime error: api.jobs.reset: takes no arguments, got 3" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(true, true, true) -> err error "runtime error: api.jobs.reset: takes no arguments, got 3" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(empty, empty, empty) -> err error "runtime error: api.jobs.reset: takes no arguments, got 3" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(proxy, proxy, proxy) -> err error "runtime error: api.jobs.reset: takes no arguments, got 3" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(fn, fn, fn) -> err error "runtime error: api.jobs.reset: takes no arguments, got 3" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(buf) -> err error "runtime error: api.jobs.reset: takes no arguments, got 1" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(id, int) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(id, float) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(id, numstr) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(id, true) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(id, empty) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(id, proxy) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(id, fn) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(id, buf) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(id3) -> err error "runtime error: api.jobs.reset: takes no arguments, got 1" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(id3, proxy) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(id, numstr, proxy) -> err error "runtime error: api.jobs.reset: takes no arguments, got 3" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(id, id, proxy) -> err error "runtime error: api.jobs.reset: takes no arguments, got 3" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(id, int, int) -> err error "runtime error: api.jobs.reset: takes no arguments, got 3" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(id, proxy, fn) -> err error "runtime error: api.jobs.reset: takes no arguments, got 3" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(proxy, fn) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(empty, fn) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(nil, id) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(numstr, buf) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(boom) -> err error "runtime error: api.jobs.reset: takes no arguments, got 1" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(id, boom) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5 | state 8c26c13117e5
-update jobs.reset(boom, boom) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5 | state 8c26c13117e5
-update jobs:reset() -> err error "runtime error: api.jobs.reset: takes no arguments, got 1" tb#9278abd5 | state 8c26c13117e5
-update jobs:reset(id) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5 | state 8c26c13117e5
+off jobs.register() -> err error "runtime error: api.jobs.register: argument 1: expected a string, got nil" tb#9278abd5
+off jobs.register(id) -> err error "runtime error: api.jobs.register: argument 2: expected a string, got nil" tb#9278abd5
+off jobs.register(proxy) -> err error "runtime error: api.jobs.register: argument 1: expected a string, got table" tb#9278abd5
+off jobs.register(id, proxy) -> err error "runtime error: api.jobs.register: argument 2: expected a string, got table" tb#9278abd5
+off jobs.register(boom) -> err error "runtime error: api.jobs.register: argument 1: expected a string, got table" tb#9278abd5
+off jobs.register(int, int, int) -> err error "runtime error: JOB_REGISTER_DURING_PLAY: inspect the jobs contract with game api search jobs --json" tb#9278abd5
+off jobs:register() -> err error "runtime error: api.jobs.register: argument 1: expected a string, got table" tb#9278abd5
+update jobs.reset() -> ok ()
+update jobs.reset(nil) -> err error "runtime error: api.jobs.reset: takes no arguments, got 1" tb#9278abd5
+update jobs.reset(int) -> err error "runtime error: api.jobs.reset: takes no arguments, got 1" tb#9278abd5
+update jobs.reset(float) -> err error "runtime error: api.jobs.reset: takes no arguments, got 1" tb#9278abd5
+update jobs.reset(numstr) -> err error "runtime error: api.jobs.reset: takes no arguments, got 1" tb#9278abd5
+update jobs.reset(id) -> err error "runtime error: api.jobs.reset: takes no arguments, got 1" tb#9278abd5
+update jobs.reset(true) -> err error "runtime error: api.jobs.reset: takes no arguments, got 1" tb#9278abd5
+update jobs.reset(empty) -> err error "runtime error: api.jobs.reset: takes no arguments, got 1" tb#9278abd5
+update jobs.reset(proxy) -> err error "runtime error: api.jobs.reset: takes no arguments, got 1" tb#9278abd5
+update jobs.reset(fn) -> err error "runtime error: api.jobs.reset: takes no arguments, got 1" tb#9278abd5
+update jobs.reset(nil, nil) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5
+update jobs.reset(int, int) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5
+update jobs.reset(float, float) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5
+update jobs.reset(numstr, numstr) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5
+update jobs.reset(id, id) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5
+update jobs.reset(true, true) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5
+update jobs.reset(empty, empty) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5
+update jobs.reset(proxy, proxy) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5
+update jobs.reset(fn, fn) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5
+update jobs.reset(nil, nil, nil) -> err error "runtime error: api.jobs.reset: takes no arguments, got 3" tb#9278abd5
+update jobs.reset(int, int, int) -> err error "runtime error: api.jobs.reset: takes no arguments, got 3" tb#9278abd5
+update jobs.reset(float, float, float) -> err error "runtime error: api.jobs.reset: takes no arguments, got 3" tb#9278abd5
+update jobs.reset(numstr, numstr, numstr) -> err error "runtime error: api.jobs.reset: takes no arguments, got 3" tb#9278abd5
+update jobs.reset(id, id, id) -> err error "runtime error: api.jobs.reset: takes no arguments, got 3" tb#9278abd5
+update jobs.reset(true, true, true) -> err error "runtime error: api.jobs.reset: takes no arguments, got 3" tb#9278abd5
+update jobs.reset(empty, empty, empty) -> err error "runtime error: api.jobs.reset: takes no arguments, got 3" tb#9278abd5
+update jobs.reset(proxy, proxy, proxy) -> err error "runtime error: api.jobs.reset: takes no arguments, got 3" tb#9278abd5
+update jobs.reset(fn, fn, fn) -> err error "runtime error: api.jobs.reset: takes no arguments, got 3" tb#9278abd5
+update jobs.reset(buf) -> err error "runtime error: api.jobs.reset: takes no arguments, got 1" tb#9278abd5
+update jobs.reset(id, int) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5
+update jobs.reset(id, float) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5
+update jobs.reset(id, numstr) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5
+update jobs.reset(id, true) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5
+update jobs.reset(id, empty) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5
+update jobs.reset(id, proxy) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5
+update jobs.reset(id, fn) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5
+update jobs.reset(id, buf) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5
+update jobs.reset(id3) -> err error "runtime error: api.jobs.reset: takes no arguments, got 1" tb#9278abd5
+update jobs.reset(id3, proxy) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5
+update jobs.reset(id, numstr, proxy) -> err error "runtime error: api.jobs.reset: takes no arguments, got 3" tb#9278abd5
+update jobs.reset(id, id, proxy) -> err error "runtime error: api.jobs.reset: takes no arguments, got 3" tb#9278abd5
+update jobs.reset(id, int, int) -> err error "runtime error: api.jobs.reset: takes no arguments, got 3" tb#9278abd5
+update jobs.reset(id, proxy, fn) -> err error "runtime error: api.jobs.reset: takes no arguments, got 3" tb#9278abd5
+update jobs.reset(proxy, fn) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5
+update jobs.reset(empty, fn) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5
+update jobs.reset(nil, id) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5
+update jobs.reset(numstr, buf) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5
+update jobs.reset(boom) -> err error "runtime error: api.jobs.reset: takes no arguments, got 1" tb#9278abd5
+update jobs.reset(id, boom) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5
+update jobs.reset(boom, boom) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5
+update jobs:reset() -> err error "runtime error: api.jobs.reset: takes no arguments, got 1" tb#9278abd5
+update jobs:reset(id) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5
 update jobs.reset(extra) -> err error "runtime error: api.jobs.reset: takes no arguments, got 1" tb#9278abd5
 view jobs.reset() -> err error "runtime error: UI_PURE_VIEW: api.jobs.reset changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view jobs.reset(nil) -> err error "runtime error: UI_PURE_VIEW: api.jobs.reset changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
@@ -14774,14 +14774,14 @@ view jobs.reset(boom, boom) -> err error "runtime error: UI_PURE_VIEW: api.jobs.
 view jobs:reset() -> err error "runtime error: UI_PURE_VIEW: api.jobs.reset changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view jobs:reset(id) -> err error "runtime error: UI_PURE_VIEW: api.jobs.reset changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view jobs.reset(extra) -> err error "runtime error: UI_PURE_VIEW: api.jobs.reset changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
-off jobs.reset() -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.reset is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs.reset(id) -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.reset is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs.reset(proxy) -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.reset is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs.reset(id, proxy) -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.reset is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs.reset(boom) -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.reset is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs.reset(int, int, int) -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.reset is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs:reset() -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.reset is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs.reset(extra) -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.reset is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
+off jobs.reset() -> ok ()
+off jobs.reset(id) -> err error "runtime error: api.jobs.reset: takes no arguments, got 1" tb#9278abd5
+off jobs.reset(proxy) -> err error "runtime error: api.jobs.reset: takes no arguments, got 1" tb#9278abd5
+off jobs.reset(id, proxy) -> err error "runtime error: api.jobs.reset: takes no arguments, got 2" tb#9278abd5
+off jobs.reset(boom) -> err error "runtime error: api.jobs.reset: takes no arguments, got 1" tb#9278abd5
+off jobs.reset(int, int, int) -> err error "runtime error: api.jobs.reset: takes no arguments, got 3" tb#9278abd5
+off jobs:reset() -> err error "runtime error: api.jobs.reset: takes no arguments, got 1" tb#9278abd5
+off jobs.reset(extra) -> err error "runtime error: api.jobs.reset: takes no arguments, got 1" tb#9278abd5
 update jobs.schedule() -> err error "runtime error: api.jobs.schedule: argument 1: expected a string, got nil" tb#9278abd5
 update jobs.schedule(nil) -> err error "runtime error: api.jobs.schedule: argument 1: expected a string, got nil" tb#9278abd5
 update jobs.schedule(int) -> err error "runtime error: api.jobs.schedule: argument 2: expected a table, got nil" tb#9278abd5
@@ -14887,13 +14887,13 @@ view jobs.schedule(id, boom) -> err error "runtime error: UI_PURE_VIEW: api.jobs
 view jobs.schedule(boom, boom) -> err error "runtime error: UI_PURE_VIEW: api.jobs.schedule changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view jobs:schedule() -> err error "runtime error: UI_PURE_VIEW: api.jobs.schedule changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view jobs:schedule(id) -> err error "runtime error: UI_PURE_VIEW: api.jobs.schedule changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
-off jobs.schedule() -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.schedule is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs.schedule(id) -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.schedule is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs.schedule(proxy) -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.schedule is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs.schedule(id, proxy) -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.schedule is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs.schedule(boom) -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.schedule is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs.schedule(int, int, int) -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.schedule is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs:schedule() -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.schedule is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
+off jobs.schedule() -> err error "runtime error: api.jobs.schedule: argument 1: expected a string, got nil" tb#9278abd5
+off jobs.schedule(id) -> err error "runtime error: api.jobs.schedule: argument 2: expected a table, got nil" tb#9278abd5
+off jobs.schedule(proxy) -> err error "runtime error: api.jobs.schedule: argument 1: expected a string, got table" tb#9278abd5
+off jobs.schedule(id, proxy) -> err error "runtime error: api.jobs.schedule: argument 3: expected a function, got nil" tb#9278abd5
+off jobs.schedule(boom) -> err error "runtime error: api.jobs.schedule: argument 1: expected a string, got table" tb#9278abd5
+off jobs.schedule(int, int, int) -> err error "runtime error: api.jobs.schedule: argument 2: expected a table, got number" tb#9278abd5
+off jobs:schedule() -> err error "runtime error: api.jobs.schedule: argument 1: expected a string, got table" tb#9278abd5
 update jobs.submit() -> err error "runtime error: api.jobs.submit: argument 1: expected a string, got nil" tb#9278abd5
 update jobs.submit(nil) -> err error "runtime error: api.jobs.submit: argument 1: expected a string, got nil" tb#9278abd5
 update jobs.submit(int) -> err error "runtime error: api.jobs.submit: argument 2: expected a buffer, got nil" tb#9278abd5
@@ -14999,13 +14999,13 @@ view jobs.submit(id, boom) -> err error "runtime error: UI_PURE_VIEW: api.jobs.s
 view jobs.submit(boom, boom) -> err error "runtime error: UI_PURE_VIEW: api.jobs.submit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view jobs:submit() -> err error "runtime error: UI_PURE_VIEW: api.jobs.submit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view jobs:submit(id) -> err error "runtime error: UI_PURE_VIEW: api.jobs.submit changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
-off jobs.submit() -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.submit is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs.submit(id) -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.submit is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs.submit(proxy) -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.submit is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs.submit(id, proxy) -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.submit is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs.submit(boom) -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.submit is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs.submit(int, int, int) -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.submit is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs:submit() -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.submit is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
+off jobs.submit() -> err error "runtime error: api.jobs.submit: argument 1: expected a string, got nil" tb#9278abd5
+off jobs.submit(id) -> err error "runtime error: api.jobs.submit: argument 2: expected a buffer, got nil" tb#9278abd5
+off jobs.submit(proxy) -> err error "runtime error: api.jobs.submit: argument 1: expected a string, got table" tb#9278abd5
+off jobs.submit(id, proxy) -> err error "runtime error: api.jobs.submit: argument 2: expected a buffer, got table" tb#9278abd5
+off jobs.submit(boom) -> err error "runtime error: api.jobs.submit: argument 1: expected a string, got table" tb#9278abd5
+off jobs.submit(int, int, int) -> err error "runtime error: api.jobs.submit: argument 2: expected a buffer, got number" tb#9278abd5
+off jobs:submit() -> err error "runtime error: api.jobs.submit: argument 1: expected a string, got table" tb#9278abd5
 update jobs.take() -> err error "runtime error: api.jobs.take: argument 1: expected a string, got nil" tb#9278abd5
 update jobs.take(nil) -> err error "runtime error: api.jobs.take: argument 1: expected a string, got nil" tb#9278abd5
 update jobs.take(int) -> err error "runtime error: JOB_HANDLE_INVALID: inspect the jobs contract with game api search jobs --json" tb#9278abd5
@@ -15111,13 +15111,13 @@ view jobs.take(id, boom) -> err error "runtime error: UI_PURE_VIEW: api.jobs.tak
 view jobs.take(boom, boom) -> err error "runtime error: UI_PURE_VIEW: api.jobs.take changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view jobs:take() -> err error "runtime error: UI_PURE_VIEW: api.jobs.take changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view jobs:take(id) -> err error "runtime error: UI_PURE_VIEW: api.jobs.take changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
-off jobs.take() -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.take is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs.take(id) -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.take is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs.take(proxy) -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.take is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs.take(id, proxy) -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.take is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs.take(boom) -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.take is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs.take(int, int, int) -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.take is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
-off jobs:take() -> err error "runtime error: SYSTEM_DISABLED: system 'jobs' is disabled in project.unone.json, so api.jobs.take is unavailable. To use it, run game systems set --id jobs --enabled true." tb#9278abd5
+off jobs.take() -> err error "runtime error: api.jobs.take: argument 1: expected a string, got nil" tb#9278abd5
+off jobs.take(id) -> err error "runtime error: JOB_HANDLE_INVALID: inspect the jobs contract with game api search jobs --json" tb#9278abd5
+off jobs.take(proxy) -> err error "runtime error: api.jobs.take: argument 1: expected a string, got table" tb#9278abd5
+off jobs.take(id, proxy) -> err error "runtime error: JOB_HANDLE_INVALID: inspect the jobs contract with game api search jobs --json" tb#9278abd5
+off jobs.take(boom) -> err error "runtime error: api.jobs.take: argument 1: expected a string, got table" tb#9278abd5
+off jobs.take(int, int, int) -> err error "runtime error: JOB_HANDLE_INVALID: inspect the jobs contract with game api search jobs --json" tb#9278abd5
+off jobs:take() -> err error "runtime error: api.jobs.take: argument 1: expected a string, got table" tb#9278abd5
 update lighting.get() -> ok (nil)
 update lighting.get(nil) -> err error "runtime error: api.lighting.get: takes no arguments, got 1" tb#9278abd5
 update lighting.get(int) -> err error "runtime error: api.lighting.get: takes no arguments, got 1" tb#9278abd5
@@ -15239,8 +15239,8 @@ update lighting.set(float) -> err error "runtime error: LIGHTING_INVALID: invali
 update lighting.set(numstr) -> err error "runtime error: LIGHTING_INVALID: invalid type: string \"2\", expected struct Lighting" tb#9278abd5
 update lighting.set(id) -> err error "runtime error: LIGHTING_INVALID: invalid type: string \"golden\", expected struct Lighting" tb#9278abd5
 update lighting.set(true) -> err error "runtime error: LIGHTING_INVALID: invalid type: boolean `true`, expected struct Lighting" tb#9278abd5
-update lighting.set(empty) -> ok () | state abf83e3a9615
-update lighting.set(proxy) -> ok () | state abf83e3a9615
+update lighting.set(empty) -> ok () | state cec31aa21d7a
+update lighting.set(proxy) -> ok () | state cec31aa21d7a
 update lighting.set(fn) -> err error "runtime error: LIGHTING_INVALID: observation value kind 'function' is not serializable" tb#9278abd5
 update lighting.set(nil, nil) -> ok ()
 update lighting.set(int, int) -> err error "runtime error: LIGHTING_INVALID: invalid type: integer `3`, expected struct Lighting" tb#9278abd5
@@ -15248,8 +15248,8 @@ update lighting.set(float, float) -> err error "runtime error: LIGHTING_INVALID:
 update lighting.set(numstr, numstr) -> err error "runtime error: LIGHTING_INVALID: invalid type: string \"2\", expected struct Lighting" tb#9278abd5
 update lighting.set(id, id) -> err error "runtime error: LIGHTING_INVALID: invalid type: string \"golden\", expected struct Lighting" tb#9278abd5
 update lighting.set(true, true) -> err error "runtime error: LIGHTING_INVALID: invalid type: boolean `true`, expected struct Lighting" tb#9278abd5
-update lighting.set(empty, empty) -> ok () | state abf83e3a9615
-update lighting.set(proxy, proxy) -> ok () | state abf83e3a9615
+update lighting.set(empty, empty) -> ok () | state cec31aa21d7a
+update lighting.set(proxy, proxy) -> ok () | state cec31aa21d7a
 update lighting.set(fn, fn) -> err error "runtime error: LIGHTING_INVALID: observation value kind 'function' is not serializable" tb#9278abd5
 update lighting.set(nil, nil, nil) -> ok ()
 update lighting.set(int, int, int) -> err error "runtime error: LIGHTING_INVALID: invalid type: integer `3`, expected struct Lighting" tb#9278abd5
@@ -15257,8 +15257,8 @@ update lighting.set(float, float, float) -> err error "runtime error: LIGHTING_I
 update lighting.set(numstr, numstr, numstr) -> err error "runtime error: LIGHTING_INVALID: invalid type: string \"2\", expected struct Lighting" tb#9278abd5
 update lighting.set(id, id, id) -> err error "runtime error: LIGHTING_INVALID: invalid type: string \"golden\", expected struct Lighting" tb#9278abd5
 update lighting.set(true, true, true) -> err error "runtime error: LIGHTING_INVALID: invalid type: boolean `true`, expected struct Lighting" tb#9278abd5
-update lighting.set(empty, empty, empty) -> ok () | state abf83e3a9615
-update lighting.set(proxy, proxy, proxy) -> ok () | state abf83e3a9615
+update lighting.set(empty, empty, empty) -> ok () | state cec31aa21d7a
+update lighting.set(proxy, proxy, proxy) -> ok () | state cec31aa21d7a
 update lighting.set(fn, fn, fn) -> err error "runtime error: LIGHTING_INVALID: observation value kind 'function' is not serializable" tb#9278abd5
 update lighting.set(buf) -> err error "runtime error: LIGHTING_INVALID: observation value kind 'buffer' is not serializable" tb#9278abd5
 update lighting.set(id, int) -> err error "runtime error: LIGHTING_INVALID: invalid type: string \"golden\", expected struct Lighting" tb#9278abd5
@@ -15275,16 +15275,16 @@ update lighting.set(id, numstr, proxy) -> err error "runtime error: LIGHTING_INV
 update lighting.set(id, id, proxy) -> err error "runtime error: LIGHTING_INVALID: invalid type: string \"golden\", expected struct Lighting" tb#9278abd5
 update lighting.set(id, int, int) -> err error "runtime error: LIGHTING_INVALID: invalid type: string \"golden\", expected struct Lighting" tb#9278abd5
 update lighting.set(id, proxy, fn) -> err error "runtime error: LIGHTING_INVALID: invalid type: string \"golden\", expected struct Lighting" tb#9278abd5
-update lighting.set(proxy, fn) -> ok () | state abf83e3a9615
-update lighting.set(empty, fn) -> ok () | state abf83e3a9615
+update lighting.set(proxy, fn) -> ok () | state cec31aa21d7a
+update lighting.set(empty, fn) -> ok () | state cec31aa21d7a
 update lighting.set(nil, id) -> ok ()
 update lighting.set(numstr, buf) -> err error "runtime error: LIGHTING_INVALID: invalid type: string \"2\", expected struct Lighting" tb#9278abd5
-update lighting.set(boom) -> ok () | state abf83e3a9615
+update lighting.set(boom) -> ok () | state cec31aa21d7a
 update lighting.set(id, boom) -> err error "runtime error: LIGHTING_INVALID: invalid type: string \"golden\", expected struct Lighting" tb#9278abd5
-update lighting.set(boom, boom) -> ok () | state abf83e3a9615
+update lighting.set(boom, boom) -> ok () | state cec31aa21d7a
 update lighting:set() -> err error "runtime error: LIGHTING_INVALID: observation value kind 'function' is not serializable" tb#9278abd5
 update lighting:set(id) -> err error "runtime error: LIGHTING_INVALID: observation value kind 'function' is not serializable" tb#9278abd5
-update lighting.set(extra) -> ok () | state abf83e3a9615
+update lighting.set(extra) -> ok () | state cec31aa21d7a
 view lighting.set() -> err error "runtime error: UI_PURE_VIEW: api.lighting.set changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view lighting.set(nil) -> err error "runtime error: UI_PURE_VIEW: api.lighting.set changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view lighting.set(int) -> err error "runtime error: UI_PURE_VIEW: api.lighting.set changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
@@ -15609,26 +15609,26 @@ update material.set(id, int) -> err error "runtime error: MATERIAL_INVALID: inva
 update material.set(id, float) -> err error "runtime error: MATERIAL_INVALID: invalid type: floating point `1.5`, expected struct Material" tb#9278abd5
 update material.set(id, numstr) -> err error "runtime error: MATERIAL_INVALID: invalid type: string \"2\", expected struct Material" tb#9278abd5
 update material.set(id, true) -> err error "runtime error: MATERIAL_INVALID: invalid type: boolean `true`, expected struct Material" tb#9278abd5
-update material.set(id, empty) -> ok () | state 43ebf77196f6
-update material.set(id, proxy) -> ok () | state 43ebf77196f6
+update material.set(id, empty) -> ok () | state 903d7257fb3b
+update material.set(id, proxy) -> ok () | state 903d7257fb3b
 update material.set(id, fn) -> err error "runtime error: MATERIAL_INVALID: observation value kind 'function' is not serializable" tb#9278abd5
 update material.set(id, buf) -> err error "runtime error: MATERIAL_INVALID: observation value kind 'buffer' is not serializable" tb#9278abd5
 update material.set(id3) -> err error "runtime error: MATERIAL_INVALID: invalid type: null, expected struct Material" tb#9278abd5
-update material.set(id3, proxy) -> ok () | state 80603bb9872a
+update material.set(id3, proxy) -> ok () | state 7dcab96e3870
 update material.set(id, numstr, proxy) -> err error "runtime error: MATERIAL_INVALID: invalid type: string \"2\", expected struct Material" tb#9278abd5
 update material.set(id, id, proxy) -> err error "runtime error: MATERIAL_INVALID: invalid type: string \"golden\", expected struct Material" tb#9278abd5
 update material.set(id, int, int) -> err error "runtime error: MATERIAL_INVALID: invalid type: integer `3`, expected struct Material" tb#9278abd5
-update material.set(id, proxy, fn) -> ok () | state 43ebf77196f6
+update material.set(id, proxy, fn) -> ok () | state 903d7257fb3b
 update material.set(proxy, fn) -> err error "runtime error: api.material.set: argument 1: expected a string, got table" tb#9278abd5
 update material.set(empty, fn) -> err error "runtime error: api.material.set: argument 1: expected a string, got table" tb#9278abd5
 update material.set(nil, id) -> err error "runtime error: api.material.set: argument 1: expected a string, got nil" tb#9278abd5
 update material.set(numstr, buf) -> err error "runtime error: MATERIAL_INVALID: observation value kind 'buffer' is not serializable" tb#9278abd5
 update material.set(boom) -> err error "runtime error: api.material.set: argument 1: expected a string, got table" tb#9278abd5
-update material.set(id, boom) -> ok () | state 43ebf77196f6
+update material.set(id, boom) -> ok () | state 903d7257fb3b
 update material.set(boom, boom) -> err error "runtime error: api.material.set: argument 1: expected a string, got table" tb#9278abd5
 update material:set() -> err error "runtime error: api.material.set: argument 1: expected a string, got table" tb#9278abd5
 update material:set(id) -> err error "runtime error: api.material.set: argument 1: expected a string, got table" tb#9278abd5
-update material.set(id, empty, extra) -> ok () | state 43ebf77196f6
+update material.set(id, empty, extra) -> ok () | state 903d7257fb3b
 view material.set() -> err error "runtime error: UI_PURE_VIEW: api.material.set changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view material.set(nil) -> err error "runtime error: UI_PURE_VIEW: api.material.set changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view material.set(int) -> err error "runtime error: UI_PURE_VIEW: api.material.set changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
@@ -15691,7 +15691,7 @@ off material.set(int, int, int) -> err error "runtime error: MATERIAL_INVALID: i
 off material:set() -> err error "runtime error: api.material.set: argument 1: expected a string, got table" tb#9278abd5
 off material.set(id, empty) -> ok () | state 1b718fd10053
 off material.set(id, empty, extra) -> ok () | state 1b718fd10053
-update network.close() -> ok () | state 6c59b452b142
+update network.close() -> ok () | state c16432b8db00
 update network.close(nil) -> err error "runtime error: api.network.close: takes no arguments, got 1" tb#9278abd5
 update network.close(int) -> err error "runtime error: api.network.close: takes no arguments, got 1" tb#9278abd5
 update network.close(float) -> err error "runtime error: api.network.close: takes no arguments, got 1" tb#9278abd5
@@ -15919,57 +15919,57 @@ off network.open(int, int, int) -> err error "runtime error: api.network.open: a
 off network:open() -> err error "runtime error: OPTION_UNKNOWN_FIELD: network.open options does not accept 'send'; allowed fields: room, url" tb#9278abd5
 update network.send() -> err error "runtime error: api.network.send: argument 1: expected a string, got nil" tb#9278abd5
 update network.send(nil) -> err error "runtime error: api.network.send: argument 1: expected a string, got nil" tb#9278abd5
-update network.send(int) -> ok () | state b609a51ed061
-update network.send(float) -> ok () | state de4e722baac3
-update network.send(numstr) -> ok () | state 46d4387760a4
-update network.send(id) -> ok () | state 5e67cc549fb1
+update network.send(int) -> ok () | state 6e5126e27fed
+update network.send(float) -> ok () | state 72c10f926b76
+update network.send(numstr) -> ok () | state 828effa550b9
+update network.send(id) -> ok () | state f9b01731f91d
 update network.send(true) -> err error "runtime error: api.network.send: argument 1: expected a string, got boolean" tb#9278abd5
 update network.send(empty) -> err error "runtime error: api.network.send: argument 1: expected a string, got table" tb#9278abd5
 update network.send(proxy) -> err error "runtime error: api.network.send: argument 1: expected a string, got table" tb#9278abd5
 update network.send(fn) -> err error "runtime error: api.network.send: argument 1: expected a string, got function" tb#9278abd5
 update network.send(nil, nil) -> err error "runtime error: api.network.send: argument 1: expected a string, got nil" tb#9278abd5
-update network.send(int, int) -> ok () | state b609a51ed061
-update network.send(float, float) -> ok () | state de4e722baac3
-update network.send(numstr, numstr) -> ok () | state 46d4387760a4
-update network.send(id, id) -> ok () | state 5e67cc549fb1
+update network.send(int, int) -> ok () | state 6e5126e27fed
+update network.send(float, float) -> ok () | state 72c10f926b76
+update network.send(numstr, numstr) -> ok () | state 828effa550b9
+update network.send(id, id) -> ok () | state f9b01731f91d
 update network.send(true, true) -> err error "runtime error: api.network.send: argument 1: expected a string, got boolean" tb#9278abd5
 update network.send(empty, empty) -> err error "runtime error: api.network.send: argument 1: expected a string, got table" tb#9278abd5
 update network.send(proxy, proxy) -> err error "runtime error: api.network.send: argument 1: expected a string, got table" tb#9278abd5
 update network.send(fn, fn) -> err error "runtime error: api.network.send: argument 1: expected a string, got function" tb#9278abd5
 update network.send(nil, nil, nil) -> err error "runtime error: api.network.send: argument 1: expected a string, got nil" tb#9278abd5
-update network.send(int, int, int) -> ok () | state b609a51ed061
-update network.send(float, float, float) -> ok () | state de4e722baac3
-update network.send(numstr, numstr, numstr) -> ok () | state 46d4387760a4
-update network.send(id, id, id) -> ok () | state 5e67cc549fb1
+update network.send(int, int, int) -> ok () | state 6e5126e27fed
+update network.send(float, float, float) -> ok () | state 72c10f926b76
+update network.send(numstr, numstr, numstr) -> ok () | state 828effa550b9
+update network.send(id, id, id) -> ok () | state f9b01731f91d
 update network.send(true, true, true) -> err error "runtime error: api.network.send: argument 1: expected a string, got boolean" tb#9278abd5
 update network.send(empty, empty, empty) -> err error "runtime error: api.network.send: argument 1: expected a string, got table" tb#9278abd5
 update network.send(proxy, proxy, proxy) -> err error "runtime error: api.network.send: argument 1: expected a string, got table" tb#9278abd5
 update network.send(fn, fn, fn) -> err error "runtime error: api.network.send: argument 1: expected a string, got function" tb#9278abd5
 update network.send(buf) -> err error "runtime error: api.network.send: argument 1: expected a string, got buffer" tb#9278abd5
-update network.send(id, int) -> ok () | state 5e67cc549fb1
-update network.send(id, float) -> ok () | state 5e67cc549fb1
-update network.send(id, numstr) -> ok () | state 5e67cc549fb1
-update network.send(id, true) -> ok () | state 5e67cc549fb1
-update network.send(id, empty) -> ok () | state 5e67cc549fb1
-update network.send(id, proxy) -> ok () | state 5e67cc549fb1
-update network.send(id, fn) -> ok () | state 5e67cc549fb1
-update network.send(id, buf) -> ok () | state 5e67cc549fb1
-update network.send(id3) -> ok () | state 3e559c2a6c6a
-update network.send(id3, proxy) -> ok () | state 3e559c2a6c6a
-update network.send(id, numstr, proxy) -> ok () | state 5e67cc549fb1
-update network.send(id, id, proxy) -> ok () | state 5e67cc549fb1
-update network.send(id, int, int) -> ok () | state 5e67cc549fb1
-update network.send(id, proxy, fn) -> ok () | state 5e67cc549fb1
+update network.send(id, int) -> ok () | state f9b01731f91d
+update network.send(id, float) -> ok () | state f9b01731f91d
+update network.send(id, numstr) -> ok () | state f9b01731f91d
+update network.send(id, true) -> ok () | state f9b01731f91d
+update network.send(id, empty) -> ok () | state f9b01731f91d
+update network.send(id, proxy) -> ok () | state f9b01731f91d
+update network.send(id, fn) -> ok () | state f9b01731f91d
+update network.send(id, buf) -> ok () | state f9b01731f91d
+update network.send(id3) -> ok () | state 2e0ccff3994a
+update network.send(id3, proxy) -> ok () | state 2e0ccff3994a
+update network.send(id, numstr, proxy) -> ok () | state f9b01731f91d
+update network.send(id, id, proxy) -> ok () | state f9b01731f91d
+update network.send(id, int, int) -> ok () | state f9b01731f91d
+update network.send(id, proxy, fn) -> ok () | state f9b01731f91d
 update network.send(proxy, fn) -> err error "runtime error: api.network.send: argument 1: expected a string, got table" tb#9278abd5
 update network.send(empty, fn) -> err error "runtime error: api.network.send: argument 1: expected a string, got table" tb#9278abd5
 update network.send(nil, id) -> err error "runtime error: api.network.send: argument 1: expected a string, got nil" tb#9278abd5
-update network.send(numstr, buf) -> ok () | state 46d4387760a4
+update network.send(numstr, buf) -> ok () | state 828effa550b9
 update network.send(boom) -> err error "runtime error: api.network.send: argument 1: expected a string, got table" tb#9278abd5
-update network.send(id, boom) -> ok () | state 5e67cc549fb1
+update network.send(id, boom) -> ok () | state f9b01731f91d
 update network.send(boom, boom) -> err error "runtime error: api.network.send: argument 1: expected a string, got table" tb#9278abd5
 update network:send() -> err error "runtime error: api.network.send: argument 1: expected a string, got table" tb#9278abd5
 update network:send(id) -> err error "runtime error: api.network.send: argument 1: expected a string, got table" tb#9278abd5
-update network.send(int, extra) -> ok () | state b609a51ed061
+update network.send(int, extra) -> ok () | state 6e5126e27fed
 view network.send() -> err error "runtime error: UI_PURE_VIEW: api.network.send changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view network.send(nil) -> err error "runtime error: UI_PURE_VIEW: api.network.send changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view network.send(int) -> err error "runtime error: UI_PURE_VIEW: api.network.send changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
@@ -16148,57 +16148,57 @@ off observation:array() -> err error "runtime error: observation array keys must
 off observation.array(extra) -> ok ({}!meta)
 update observation.set() -> err error "runtime error: api.observation.set: argument 1: expected a string, got nil" tb#9278abd5
 update observation.set(nil) -> err error "runtime error: api.observation.set: argument 1: expected a string, got nil" tb#9278abd5
-update observation.set(int) -> ok () | state 0007f5a69c91
-update observation.set(float) -> ok () | state 130d51a2c5bf
-update observation.set(numstr) -> ok () | state c174068e8f97
-update observation.set(id) -> ok () | state 2a789a6df80c
+update observation.set(int) -> ok () | state 44d2c8072ac4
+update observation.set(float) -> ok () | state 389506f6fd3c
+update observation.set(numstr) -> ok () | state 6feac12d7151
+update observation.set(id) -> ok () | state e16400ead2b9
 update observation.set(true) -> err error "runtime error: api.observation.set: argument 1: expected a string, got boolean" tb#9278abd5
 update observation.set(empty) -> err error "runtime error: api.observation.set: argument 1: expected a string, got table" tb#9278abd5
 update observation.set(proxy) -> err error "runtime error: api.observation.set: argument 1: expected a string, got table" tb#9278abd5
 update observation.set(fn) -> err error "runtime error: api.observation.set: argument 1: expected a string, got function" tb#9278abd5
 update observation.set(nil, nil) -> err error "runtime error: api.observation.set: argument 1: expected a string, got nil" tb#9278abd5
-update observation.set(int, int) -> ok () | state 0ec1a75a91c4
-update observation.set(float, float) -> ok () | state 393dbf6dc163
-update observation.set(numstr, numstr) -> ok () | state 5583a730aa3d
-update observation.set(id, id) -> ok () | state 0966c2d20afa
+update observation.set(int, int) -> ok () | state 312bcf96d28e
+update observation.set(float, float) -> ok () | state 61592119d4f0
+update observation.set(numstr, numstr) -> ok () | state be2a2a7acd1e
+update observation.set(id, id) -> ok () | state 651391004f22
 update observation.set(true, true) -> err error "runtime error: api.observation.set: argument 1: expected a string, got boolean" tb#9278abd5
 update observation.set(empty, empty) -> err error "runtime error: api.observation.set: argument 1: expected a string, got table" tb#9278abd5
 update observation.set(proxy, proxy) -> err error "runtime error: api.observation.set: argument 1: expected a string, got table" tb#9278abd5
 update observation.set(fn, fn) -> err error "runtime error: api.observation.set: argument 1: expected a string, got function" tb#9278abd5
 update observation.set(nil, nil, nil) -> err error "runtime error: api.observation.set: argument 1: expected a string, got nil" tb#9278abd5
-update observation.set(int, int, int) -> ok () | state 0ec1a75a91c4
-update observation.set(float, float, float) -> ok () | state 393dbf6dc163
-update observation.set(numstr, numstr, numstr) -> ok () | state 5583a730aa3d
-update observation.set(id, id, id) -> ok () | state 0966c2d20afa
+update observation.set(int, int, int) -> ok () | state 312bcf96d28e
+update observation.set(float, float, float) -> ok () | state 61592119d4f0
+update observation.set(numstr, numstr, numstr) -> ok () | state be2a2a7acd1e
+update observation.set(id, id, id) -> ok () | state 651391004f22
 update observation.set(true, true, true) -> err error "runtime error: api.observation.set: argument 1: expected a string, got boolean" tb#9278abd5
 update observation.set(empty, empty, empty) -> err error "runtime error: api.observation.set: argument 1: expected a string, got table" tb#9278abd5
 update observation.set(proxy, proxy, proxy) -> err error "runtime error: api.observation.set: argument 1: expected a string, got table" tb#9278abd5
 update observation.set(fn, fn, fn) -> err error "runtime error: api.observation.set: argument 1: expected a string, got function" tb#9278abd5
 update observation.set(buf) -> err error "runtime error: api.observation.set: argument 1: expected a string, got buffer" tb#9278abd5
-update observation.set(id, int) -> ok () | state 265ea4e8e6e6
-update observation.set(id, float) -> ok () | state ff907252bcba
-update observation.set(id, numstr) -> ok () | state e4ebeef02199
-update observation.set(id, true) -> ok () | state 2b114d08e431
-update observation.set(id, empty) -> ok () | state 17477696d3c8
-update observation.set(id, proxy) -> ok () | state 17477696d3c8
+update observation.set(id, int) -> ok () | state 1d07aab1e92f
+update observation.set(id, float) -> ok () | state 383e2c891d24
+update observation.set(id, numstr) -> ok () | state 4369c856609e
+update observation.set(id, true) -> ok () | state 2f5ffb722d87
+update observation.set(id, empty) -> ok () | state 767eccb42fec
+update observation.set(id, proxy) -> ok () | state 767eccb42fec
 update observation.set(id, fn) -> err error "runtime error: observation value kind 'function' is not serializable" tb#9278abd5
 update observation.set(id, buf) -> err error "runtime error: observation value kind 'buffer' is not serializable" tb#9278abd5
-update observation.set(id3) -> ok () | state c38160938744
-update observation.set(id3, proxy) -> ok () | state 4cc1da5bfcc4
-update observation.set(id, numstr, proxy) -> ok () | state e4ebeef02199
-update observation.set(id, id, proxy) -> ok () | state 0966c2d20afa
-update observation.set(id, int, int) -> ok () | state 265ea4e8e6e6
-update observation.set(id, proxy, fn) -> ok () | state 17477696d3c8
+update observation.set(id3) -> ok () | state 07bf5d75c8fc
+update observation.set(id3, proxy) -> ok () | state b2c405a16001
+update observation.set(id, numstr, proxy) -> ok () | state 4369c856609e
+update observation.set(id, id, proxy) -> ok () | state 651391004f22
+update observation.set(id, int, int) -> ok () | state 1d07aab1e92f
+update observation.set(id, proxy, fn) -> ok () | state 767eccb42fec
 update observation.set(proxy, fn) -> err error "runtime error: api.observation.set: argument 1: expected a string, got table" tb#9278abd5
 update observation.set(empty, fn) -> err error "runtime error: api.observation.set: argument 1: expected a string, got table" tb#9278abd5
 update observation.set(nil, id) -> err error "runtime error: api.observation.set: argument 1: expected a string, got nil" tb#9278abd5
 update observation.set(numstr, buf) -> err error "runtime error: observation value kind 'buffer' is not serializable" tb#9278abd5
 update observation.set(boom) -> err error "runtime error: api.observation.set: argument 1: expected a string, got table" tb#9278abd5
-update observation.set(id, boom) -> ok () | state 17477696d3c8
+update observation.set(id, boom) -> ok () | state 767eccb42fec
 update observation.set(boom, boom) -> err error "runtime error: api.observation.set: argument 1: expected a string, got table" tb#9278abd5
 update observation:set() -> err error "runtime error: api.observation.set: argument 1: expected a string, got table" tb#9278abd5
 update observation:set(id) -> err error "runtime error: api.observation.set: argument 1: expected a string, got table" tb#9278abd5
-update observation.set(int, extra) -> ok () | state 3ce80aa2d944
+update observation.set(int, extra) -> ok () | state 76ba0e137a7d
 view observation.set() -> err error "runtime error: UI_PURE_VIEW: api.observation.set changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view observation.set(nil) -> err error "runtime error: UI_PURE_VIEW: api.observation.set changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view observation.set(int) -> err error "runtime error: UI_PURE_VIEW: api.observation.set changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
@@ -16263,10 +16263,10 @@ off observation.set(int) -> ok () | state 8ecba8db1b57
 off observation.set(int, extra) -> ok () | state 0e04ccb5beb6
 update observation.setArray() -> err error "runtime error: api.observation.setArray: argument 1: expected a string, got nil" tb#9278abd5
 update observation.setArray(nil) -> err error "runtime error: api.observation.setArray: argument 1: expected a string, got nil" tb#9278abd5
-update observation.setArray(int) -> ok () | state f1306c9a1b20
-update observation.setArray(float) -> ok () | state a72cf5f9fd83
-update observation.setArray(numstr) -> ok () | state 3bd63ac836c2
-update observation.setArray(id) -> ok () | state 328b81637296
+update observation.setArray(int) -> ok () | state 6c5430801198
+update observation.setArray(float) -> ok () | state 1d590924564c
+update observation.setArray(numstr) -> ok () | state 1c95da2e2d56
+update observation.setArray(id) -> ok () | state 65ef7c245e21
 update observation.setArray(true) -> err error "runtime error: api.observation.setArray: argument 1: expected a string, got boolean" tb#9278abd5
 update observation.setArray(empty) -> err error "runtime error: api.observation.setArray: argument 1: expected a string, got table" tb#9278abd5
 update observation.setArray(proxy) -> err error "runtime error: api.observation.setArray: argument 1: expected a string, got table" tb#9278abd5
@@ -16294,26 +16294,26 @@ update observation.setArray(id, int) -> err error "runtime error: api.observatio
 update observation.setArray(id, float) -> err error "runtime error: api.observation.setArray: argument 2: expected a table, got number" tb#9278abd5
 update observation.setArray(id, numstr) -> err error "runtime error: api.observation.setArray: argument 2: expected a table, got string" tb#9278abd5
 update observation.setArray(id, true) -> err error "runtime error: api.observation.setArray: argument 2: expected a table, got boolean" tb#9278abd5
-update observation.setArray(id, empty) -> ok () | state 328b81637296
-update observation.setArray(id, proxy) -> ok () | state 328b81637296
+update observation.setArray(id, empty) -> ok () | state 65ef7c245e21
+update observation.setArray(id, proxy) -> ok () | state 65ef7c245e21
 update observation.setArray(id, fn) -> err error "runtime error: api.observation.setArray: argument 2: expected a table, got function" tb#9278abd5
 update observation.setArray(id, buf) -> err error "runtime error: api.observation.setArray: argument 2: expected a table, got buffer" tb#9278abd5
-update observation.setArray(id3) -> ok () | state d5c1bf2e4570
-update observation.setArray(id3, proxy) -> ok () | state d5c1bf2e4570
+update observation.setArray(id3) -> ok () | state f874bc285176
+update observation.setArray(id3, proxy) -> ok () | state f874bc285176
 update observation.setArray(id, numstr, proxy) -> err error "runtime error: api.observation.setArray: argument 2: expected a table, got string" tb#9278abd5
 update observation.setArray(id, id, proxy) -> err error "runtime error: api.observation.setArray: argument 2: expected a table, got string" tb#9278abd5
 update observation.setArray(id, int, int) -> err error "runtime error: api.observation.setArray: argument 2: expected a table, got number" tb#9278abd5
-update observation.setArray(id, proxy, fn) -> ok () | state 328b81637296
+update observation.setArray(id, proxy, fn) -> ok () | state 65ef7c245e21
 update observation.setArray(proxy, fn) -> err error "runtime error: api.observation.setArray: argument 1: expected a string, got table" tb#9278abd5
 update observation.setArray(empty, fn) -> err error "runtime error: api.observation.setArray: argument 1: expected a string, got table" tb#9278abd5
 update observation.setArray(nil, id) -> err error "runtime error: api.observation.setArray: argument 1: expected a string, got nil" tb#9278abd5
 update observation.setArray(numstr, buf) -> err error "runtime error: api.observation.setArray: argument 2: expected a table, got buffer" tb#9278abd5
 update observation.setArray(boom) -> err error "runtime error: api.observation.setArray: argument 1: expected a string, got table" tb#9278abd5
-update observation.setArray(id, boom) -> ok () | state 328b81637296
+update observation.setArray(id, boom) -> ok () | state 65ef7c245e21
 update observation.setArray(boom, boom) -> err error "runtime error: api.observation.setArray: argument 1: expected a string, got table" tb#9278abd5
 update observation:setArray() -> err error "runtime error: api.observation.setArray: argument 1: expected a string, got table" tb#9278abd5
 update observation:setArray(id) -> err error "runtime error: api.observation.setArray: argument 1: expected a string, got table" tb#9278abd5
-update observation.setArray(int, extra) -> ok () | state f1306c9a1b20
+update observation.setArray(int, extra) -> ok () | state 6c5430801198
 view observation.setArray() -> err error "runtime error: UI_PURE_VIEW: api.observation.setArray changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view observation.setArray(nil) -> err error "runtime error: UI_PURE_VIEW: api.observation.setArray changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view observation.setArray(int) -> err error "runtime error: UI_PURE_VIEW: api.observation.setArray changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
@@ -21798,8 +21798,8 @@ update spatial.create(float) -> err error "runtime error: SPATIAL_INPUT_INVALID:
 update spatial.create(numstr) -> err error "runtime error: SPATIAL_INPUT_INVALID: expected an array table" tb#9278abd5
 update spatial.create(id) -> err error "runtime error: SPATIAL_INPUT_INVALID: expected an array table" tb#9278abd5
 update spatial.create(true) -> err error "runtime error: SPATIAL_INPUT_INVALID: expected an array table" tb#9278abd5
-update spatial.create(empty) -> ok (1) | state 6a20c08cc04d | rollback blocked, fresh runtime
-update spatial.create(proxy) -> ok (1) | state 6a20c08cc04d | rollback blocked, fresh runtime
+update spatial.create(empty) -> ok (1) | state 20eb8de3c8c7 | rollback blocked, fresh runtime
+update spatial.create(proxy) -> ok (1) | state 20eb8de3c8c7 | rollback blocked, fresh runtime
 update spatial.create(fn) -> err error "runtime error: SPATIAL_INPUT_INVALID: expected an array table" tb#9278abd5
 update spatial.create(nil, nil) -> err error "runtime error: SPATIAL_INPUT_INVALID: expected an array table" tb#9278abd5
 update spatial.create(int, int) -> err error "runtime error: SPATIAL_INPUT_INVALID: expected an array table" tb#9278abd5
@@ -21807,8 +21807,8 @@ update spatial.create(float, float) -> err error "runtime error: SPATIAL_INPUT_I
 update spatial.create(numstr, numstr) -> err error "runtime error: SPATIAL_INPUT_INVALID: expected an array table" tb#9278abd5
 update spatial.create(id, id) -> err error "runtime error: SPATIAL_INPUT_INVALID: expected an array table" tb#9278abd5
 update spatial.create(true, true) -> err error "runtime error: SPATIAL_INPUT_INVALID: expected an array table" tb#9278abd5
-update spatial.create(empty, empty) -> ok (1) | state 6a20c08cc04d | rollback blocked, fresh runtime
-update spatial.create(proxy, proxy) -> ok (1) | state 6a20c08cc04d | rollback blocked, fresh runtime
+update spatial.create(empty, empty) -> ok (1) | state 20eb8de3c8c7 | rollback blocked, fresh runtime
+update spatial.create(proxy, proxy) -> ok (1) | state 20eb8de3c8c7 | rollback blocked, fresh runtime
 update spatial.create(fn, fn) -> err error "runtime error: SPATIAL_INPUT_INVALID: expected an array table" tb#9278abd5
 update spatial.create(nil, nil, nil) -> err error "runtime error: SPATIAL_INPUT_INVALID: expected an array table" tb#9278abd5
 update spatial.create(int, int, int) -> err error "runtime error: SPATIAL_INPUT_INVALID: expected an array table" tb#9278abd5
@@ -21816,8 +21816,8 @@ update spatial.create(float, float, float) -> err error "runtime error: SPATIAL_
 update spatial.create(numstr, numstr, numstr) -> err error "runtime error: SPATIAL_INPUT_INVALID: expected an array table" tb#9278abd5
 update spatial.create(id, id, id) -> err error "runtime error: SPATIAL_INPUT_INVALID: expected an array table" tb#9278abd5
 update spatial.create(true, true, true) -> err error "runtime error: SPATIAL_INPUT_INVALID: expected an array table" tb#9278abd5
-update spatial.create(empty, empty, empty) -> ok (1) | state 6a20c08cc04d | rollback blocked, fresh runtime
-update spatial.create(proxy, proxy, proxy) -> ok (1) | state 6a20c08cc04d | rollback blocked, fresh runtime
+update spatial.create(empty, empty, empty) -> ok (1) | state 20eb8de3c8c7 | rollback blocked, fresh runtime
+update spatial.create(proxy, proxy, proxy) -> ok (1) | state 20eb8de3c8c7 | rollback blocked, fresh runtime
 update spatial.create(fn, fn, fn) -> err error "runtime error: SPATIAL_INPUT_INVALID: expected an array table" tb#9278abd5
 update spatial.create(buf) -> err error "runtime error: SPATIAL_INPUT_INVALID: packed spatial bodies require a USB1 header" tb#9278abd5
 update spatial.create(id, int) -> err error "runtime error: SPATIAL_INPUT_INVALID: expected an array table" tb#9278abd5
@@ -21834,16 +21834,16 @@ update spatial.create(id, numstr, proxy) -> err error "runtime error: SPATIAL_IN
 update spatial.create(id, id, proxy) -> err error "runtime error: SPATIAL_INPUT_INVALID: expected an array table" tb#9278abd5
 update spatial.create(id, int, int) -> err error "runtime error: SPATIAL_INPUT_INVALID: expected an array table" tb#9278abd5
 update spatial.create(id, proxy, fn) -> err error "runtime error: SPATIAL_INPUT_INVALID: expected an array table" tb#9278abd5
-update spatial.create(proxy, fn) -> ok (1) | state 6a20c08cc04d | rollback blocked, fresh runtime
-update spatial.create(empty, fn) -> ok (1) | state 6a20c08cc04d | rollback blocked, fresh runtime
+update spatial.create(proxy, fn) -> ok (1) | state 20eb8de3c8c7 | rollback blocked, fresh runtime
+update spatial.create(empty, fn) -> ok (1) | state 20eb8de3c8c7 | rollback blocked, fresh runtime
 update spatial.create(nil, id) -> err error "runtime error: SPATIAL_INPUT_INVALID: expected an array table" tb#9278abd5
 update spatial.create(numstr, buf) -> err error "runtime error: SPATIAL_INPUT_INVALID: expected an array table" tb#9278abd5
-update spatial.create(boom) -> ok (1) | state 6a20c08cc04d | rollback blocked, fresh runtime
+update spatial.create(boom) -> ok (1) | state 20eb8de3c8c7 | rollback blocked, fresh runtime
 update spatial.create(id, boom) -> err error "runtime error: SPATIAL_INPUT_INVALID: expected an array table" tb#9278abd5
-update spatial.create(boom, boom) -> ok (1) | state 6a20c08cc04d | rollback blocked, fresh runtime
+update spatial.create(boom, boom) -> ok (1) | state 20eb8de3c8c7 | rollback blocked, fresh runtime
 update spatial:create() -> err error "runtime error: SPATIAL_INPUT_INVALID: unsupported value function" tb#9278abd5
 update spatial:create(id) -> err error "runtime error: SPATIAL_INPUT_INVALID: unsupported value function" tb#9278abd5
-update spatial.create(empty, extra) -> ok (1) | state 6a20c08cc04d | rollback blocked, fresh runtime
+update spatial.create(empty, extra) -> ok (1) | state 20eb8de3c8c7 | rollback blocked, fresh runtime
 view spatial.create() -> err error "runtime error: UI_PURE_VIEW: api.spatial.create changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view spatial.create(nil) -> err error "runtime error: UI_PURE_VIEW: api.spatial.create changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
 view spatial.create(int) -> err error "runtime error: UI_PURE_VIEW: api.spatial.create changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#5952b49b
@@ -28793,73 +28793,73 @@ off ui:virtualList() -> err error "runtime error: SYSTEM_DISABLED: system 'ui' i
 ## hand-written cases (69)
 case update audio.getCategoryVolume/default -> ok (1)
 case update audio.getMasterVolume/default -> ok (1)
-case update audio.loop/defaults -> ok ("audio-1") | state 296642e5707b
-case update audio.loop/options -> ok ("audio-1") | state 504e5afabefc
-case update audio.loop/twice -> ok ("audio-1", "audio-2") | state 4749b9562e5a
-case update audio.pause/loop -> ok (true) | state 91ef81edc9c7
+case update audio.loop/defaults -> ok ("audio-1") | state 660242304288
+case update audio.loop/options -> ok ("audio-1") | state 99e0b29d511b
+case update audio.loop/twice -> ok ("audio-1", "audio-2") | state 903152828427
+case update audio.pause/loop -> ok (true) | state 2d5e1819bdc8
 case update audio.pause/unknown -> ok (false)
-case update audio.pauseAll/one -> ok (1) | state 91ef81edc9c7
-case update audio.play/defaults -> ok ("audio-1") | state b7266019056b
-case update audio.play/entity -> ok ("audio-1") | state 6ad981ec625a
-case update audio.play/extra-argument -> ok ("audio-1") | state b7266019056b
-case update audio.play/options -> ok ("audio-1") | state 70921a6034bb
+case update audio.pauseAll/one -> ok (1) | state 2d5e1819bdc8
+case update audio.play/defaults -> ok ("audio-1") | state ccc55c252a85
+case update audio.play/entity -> ok ("audio-1") | state 818655c0a640
+case update audio.play/extra-argument -> ok ("audio-1") | state ccc55c252a85
+case update audio.play/options -> ok ("audio-1") | state 390007afafbb
 case update audio.play/undeclared-category -> err error "runtime error: AUDIO_CATEGORY_UNKNOWN: 'sfx' is not declared in project audio.categories (declared: [])." tb#1e286cd0
 case update audio.play/unknown-option -> err error "runtime error: OPTION_UNKNOWN_FIELD: audio options does not accept 'loop'; allowed fields: x, y, volume, speed, category, entity, pan" tb#72417566
-case update audio.play/watched-options -> ok ("audio-1") | log w.x w.y w.volume w.speed w.category w.entity w.pan | state 70921a6034bb
-case update audio.resume/paused -> ok (true) | state 296642e5707b
-case update audio.resumeAll/one -> ok (1) | state 296642e5707b
-case update audio.set/extra-argument -> ok (true) | state 296642e5707b
-case update audio.set/position -> ok (true) | state 8959f139e814
-case update audio.set/unknown-field -> err error "runtime error: OPTION_UNKNOWN_FIELD: audio.set change does not accept 'gain'; allowed fields: x, y, volume, speed, pan" tb#12c8fb9d | state 296642e5707b
-case update audio.set/volume -> ok ("audio-1", true) | state 2251f2ebef1f
-case update audio.set/watched -> ok (true) | log w.x w.y w.volume w.speed w.pan | state 7406ecd318fe
-case update audio.setCategoryVolume/music -> ok (nil, 0.25) | state b81fa9ddad84
+case update audio.play/watched-options -> ok ("audio-1") | log w.x w.y w.volume w.speed w.category w.entity w.pan | state 390007afafbb
+case update audio.resume/paused -> ok (true) | state 660242304288
+case update audio.resumeAll/one -> ok (1) | state 660242304288
+case update audio.set/extra-argument -> ok (true) | state 660242304288
+case update audio.set/position -> ok (true) | state dfb2019b1acc
+case update audio.set/unknown-field -> err error "runtime error: OPTION_UNKNOWN_FIELD: audio.set change does not accept 'gain'; allowed fields: x, y, volume, speed, pan" tb#12c8fb9d | state 660242304288
+case update audio.set/volume -> ok ("audio-1", true) | state bd45d4a03e05
+case update audio.set/watched -> ok (true) | log w.x w.y w.volume w.speed w.pan | state 51a08b365d9c
+case update audio.setCategoryVolume/music -> ok (nil, 0.25) | state db52984de4c1
 case update audio.setCategoryVolume/too-loud -> err error "runtime error: The volume for audio 'music' must be between 0 and 1; received 2." tb#d4fc923e
-case update audio.setMasterVolume/half -> ok (nil, 0.5) | state 3f970f7e5d2c
+case update audio.setMasterVolume/half -> ok (nil, 0.5) | state 20b2a9659df8
 case update audio.setMasterVolume/negative -> err error "runtime error: The volume for audio 'master' must be between 0 and 1; received -1." tb#368e05dd
-case update audio.stop/loop -> ok (true, false) | state f52385ec76ad
+case update audio.stop/loop -> ok (true, false) | state cdd4230a02bb
 case update audio.stop/unknown -> ok (false)
 case update audio.stopAll/none -> ok (0)
-case update audio.stopAll/two -> ok (2) | state 5bb3bd878684
-case update audio.voice/defaults -> ok ("audio-1") | state f383b721e9e1
-case update audio.voice/options -> ok ("audio-1") | state d2c948839632
+case update audio.stopAll/two -> ok (2) | state c55534e1cf50
+case update audio.voice/defaults -> ok ("audio-1") | state 13653653c7d9
+case update audio.voice/options -> ok ("audio-1") | state 62e1debcae34
 case update camera.getPosition/default -> ok ({y=0, x=0})
 case update camera.getProjection/default -> ok ("orthographic")
 case update camera.getTransform/default -> ok ({target={y=0, x=0, z=-1}, projection="orthographic", orthographicSize=10, position={y=0, x=0, z=0}})
-case update camera.getTransform/perspective -> ok ({projection="perspective", curvature=0, fovDegrees=50, target={y=0, x=0, z=0}, position={y=2, x=1, z=3}, up={y=1, x=0, z=0}, handedness="right"}) | state 4f2d76d3114f
+case update camera.getTransform/perspective -> ok ({projection="perspective", curvature=0, fovDegrees=50, target={y=0, x=0, z=0}, position={y=2, x=1, z=3}, up={y=1, x=0, z=0}, handedness="right"}) | state e7ff4bce779c
 case update camera.getZoom/default -> ok (1)
-case update camera.setPosition/extra-argument -> ok () | state 3dae410192b1
+case update camera.setPosition/extra-argument -> ok () | state b2790eaa294f
 case update camera.setPosition/missing-y -> err error "runtime error: api.camera.setPosition: field 'y': expected a number, got nil" tb#36d26167
-case update camera.setPosition/watched -> ok () | log w.x w.y | state d407440b3d6e
-case update camera.setPosition/xy -> ok (nil, {y=-2, x=4}) | state d407440b3d6e
+case update camera.setPosition/watched -> ok () | log w.x w.y | state 7ad6bb206174
+case update camera.setPosition/xy -> ok (nil, {y=-2, x=4}) | state 7ad6bb206174
 case update camera.setProjection/orthographic -> ok (nil, "orthographic")
-case update camera.setProjection/perspective -> ok (nil, "perspective") | state b1981666b12f
+case update camera.setProjection/perspective -> ok (nil, "perspective") | state 86314ef289f3
 case update camera.setProjection/unknown -> err error "runtime error: CAMERA_PROJECTION_INVALID: expected 'orthographic' or 'perspective', got 'fisheye'" tb#5b9307a6
-case update camera.setTransform/extra-argument -> ok () | state 4f2d76d3114f
-case update camera.setTransform/orthographic -> ok (nil, {target={y=3, x=2, z=-1}, projection="orthographic", orthographicSize=7, position={y=3, x=2, z=0}}) | state f16c1fe53ef9
+case update camera.setTransform/extra-argument -> ok () | state e7ff4bce779c
+case update camera.setTransform/orthographic -> ok (nil, {target={y=3, x=2, z=-1}, projection="orthographic", orthographicSize=7, position={y=3, x=2, z=0}}) | state 8d6b8f887ef7
 case update camera.setTransform/orthographic-with-target -> ok (false, "runtime error: CAMERA_TRANSFORM_INVALID: orthographic cannot declare target, fovDegrees, curvature, rect, handedness or up", {target={y=0, x=0, z=-1}, projection="orthographic", orthographicSize=10, position={y=0, x=0, z=0}})
 case update camera.setTransform/partial-fov -> ok (false, "runtime error: CAMERA_FOV_INVALID: fovDegrees must be finite and between 1 and 179", {target={y=0, x=0, z=-1}, projection="orthographic", orthographicSize=10, position={y=0, x=0, z=0}})
 case update camera.setTransform/partial-handedness -> ok (false, "runtime error: CAMERA_HANDEDNESS_INVALID: handedness must be right or left", {target={y=0, x=0, z=-1}, projection="orthographic", orthographicSize=10, position={y=0, x=0, z=0}})
 case update camera.setTransform/partial-rect -> ok (false, "runtime error: CAMERA_RECT_INVALID: rect must be exactly {x,y,width,height}", {target={y=0, x=0, z=-1}, projection="orthographic", orthographicSize=10, position={y=0, x=0, z=0}})
-case update camera.setTransform/perspective -> ok (nil, {position={y=2, x=1, z=3}, projection="perspective", curvature=0.5, fovDegrees=50, target={y=0, x=0, z=0}, rect={y=0, x=0, height=1, width=0.5}, up={y=0, x=0, z=1}, handedness="left"}) | state 2054c899627b
+case update camera.setTransform/perspective -> ok (nil, {position={y=2, x=1, z=3}, projection="perspective", curvature=0.5, fovDegrees=50, target={y=0, x=0, z=0}, rect={y=0, x=0, height=1, width=0.5}, up={y=0, x=0, z=1}, handedness="left"}) | state a21327f91eac
 case update camera.setTransform/perspective-without-target -> err error "runtime error: CAMERA_TRANSFORM_INVALID: perspective requires target" tb#6656e46b
 case update camera.setTransform/snake-case -> err error "runtime error: OPTION_UNKNOWN_FIELD: camera.setTransform does not accept 'orthographic_size'; allowed fields: projection, position, target, orthographicSize, fovDegrees, curvature, rect, handedness, up" tb#767cc175
-case update camera.setTransform/watched-orthographic -> ok () | log w.projection w.position w.target w.position.x w.position.y w.position.z w.orthographicSize w.fovDegrees w.curvature w.handedness w.rect w.up | state f16c1fe53ef9
-case update camera.setTransform/watched-perspective -> ok () | log w.projection w.position w.target w.position.x w.position.y w.position.z w.target.x w.target.y w.target.z w.orthographicSize w.fovDegrees w.curvature w.handedness w.rect w.up | state 336624a99420
-case update camera.setZoom/two -> ok (nil, 2) | state abb67ba8b9db
+case update camera.setTransform/watched-orthographic -> ok () | log w.projection w.position w.target w.position.x w.position.y w.position.z w.orthographicSize w.fovDegrees w.curvature w.handedness w.rect w.up | state 8d6b8f887ef7
+case update camera.setTransform/watched-perspective -> ok () | log w.projection w.position w.target w.position.x w.position.y w.position.z w.target.x w.target.y w.target.z w.orthographicSize w.fovDegrees w.curvature w.handedness w.rect w.up | state 9237fbcc38cc
+case update camera.setZoom/two -> ok (nil, 2) | state e32020e85c90
 case update camera.setZoom/zero -> err error "runtime error: Camera2D zoom must be a finite number greater than 0." tb#3e2b75d3
 case update camera3d.getTransform/default -> err error "runtime error: The current scene has no perspective Camera." tb#1763bb1d
-case update camera3d.getTransform/perspective -> ok ({target={y=0, x=0, z=0}, fovDegrees=50, position={y=2, x=1, z=3}}) | state 4f2d76d3114f
+case update camera3d.getTransform/perspective -> ok ({target={y=0, x=0, z=0}, fovDegrees=50, position={y=2, x=1, z=3}}) | state e7ff4bce779c
 case update camera3d.setPosition/orthographic -> err error "runtime error: The current scene has no perspective Camera." tb#c35e83fc
-case update camera3d.setPosition/watched -> ok () | log w.x w.y w.z | state 3cdd77bbf5f4
-case update camera3d.setPosition/xyz -> ok (nil, {projection="perspective", curvature=0, fovDegrees=60, target={y=0, x=0, z=0}, position={y=2, x=1, z=3}, up={y=1, x=0, z=0}, handedness="right"}) | state 3cdd77bbf5f4
-case update camera3d.setTarget/watched -> ok () | log w.x w.y w.z | state a2cbaf183b01
-case update camera3d.setTarget/xyz -> ok (nil, {projection="perspective", curvature=0, fovDegrees=60, target={y=1, x=0, z=0}, position={y=0, x=0, z=8}, up={y=1, x=0, z=0}, handedness="right"}) | state a2cbaf183b01
-case update entity.setPosition/watched -> ok (nil, {y=4, x=3}) | log w.x w.y | state 68644b9cf81e
-case update entity.setTransform2D/watched -> ok (nil, {rotation=0.5, scale={y=3, x=2}, position={y=2, x=1}}) | log w.position w.scale w.position.x w.position.y w.rotation w.scale.x w.scale.y | state 7874f75ce2c0
-case update entity.setTransform3D/watched -> ok (nil, {rotation={y=0.5, x=0, z=0}, scale={y=2, x=1, z=3}, position={y=2, x=1, z=3}}) | log w.position w.rotation w.scale w.position.x w.position.y w.position.z w.rotation.x w.rotation.y w.rotation.z w.scale.x w.scale.y w.scale.z | state 9d7e982e4f86
-case update entity.setVelocity/watched -> ok () | log w.x w.y | state 905e6a0cc020
-case update physics.applyImpulse/watched -> ok () | log w.x w.y | state 905e6a0cc020
+case update camera3d.setPosition/watched -> ok () | log w.x w.y w.z | state f1dd54d4ddd3
+case update camera3d.setPosition/xyz -> ok (nil, {projection="perspective", curvature=0, fovDegrees=60, target={y=0, x=0, z=0}, position={y=2, x=1, z=3}, up={y=1, x=0, z=0}, handedness="right"}) | state f1dd54d4ddd3
+case update camera3d.setTarget/watched -> ok () | log w.x w.y w.z | state 576f4b9dce96
+case update camera3d.setTarget/xyz -> ok (nil, {projection="perspective", curvature=0, fovDegrees=60, target={y=1, x=0, z=0}, position={y=0, x=0, z=8}, up={y=1, x=0, z=0}, handedness="right"}) | state 576f4b9dce96
+case update entity.setPosition/watched -> ok (nil, {y=4, x=3}) | log w.x w.y | state 8561ba6bbba9
+case update entity.setTransform2D/watched -> ok (nil, {rotation=0.5, scale={y=3, x=2}, position={y=2, x=1}}) | log w.position w.scale w.position.x w.position.y w.rotation w.scale.x w.scale.y | state e69d4871dae1
+case update entity.setTransform3D/watched -> ok (nil, {rotation={y=0.5, x=0, z=0}, scale={y=2, x=1, z=3}, position={y=2, x=1, z=3}}) | log w.position w.rotation w.scale w.position.x w.position.y w.position.z w.rotation.x w.rotation.y w.rotation.z w.scale.x w.scale.y w.scale.z | state f4bd7b300400
+case update entity.setVelocity/watched -> ok () | log w.x w.y | state 6690dbbe94a1
+case update physics.applyImpulse/watched -> ok () | log w.x w.y | state 6690dbbe94a1
 case view audio.getCategoryVolume/default -> ok (1)
 case view audio.getMasterVolume/default -> ok (1)
 case view audio.loop/defaults -> err error "runtime error: UI_PURE_VIEW: api.audio.loop changes simulation state and cannot run inside renderItem; do it in Game.update and pass the result to the view" tb#8bfc054e

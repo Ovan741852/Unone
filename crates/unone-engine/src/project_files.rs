@@ -198,7 +198,7 @@ mod tests {
             }
         }
         let settings = crate::SystemSettings::from_config(&config).unwrap();
-        assert_eq!(settings.enabled_ids(), ["camera2d", "input", "observation", "particle", "ui", "world"]);
+        assert_eq!(settings.enabled_ids(), ["camera2d", "input", "jobs", "observation", "particle", "ui", "world"]);
         // The new starter policy must not change undeclared legacy projects.
         let legacy = crate::SystemSettings::from_config(&crate::ProjectConfig::default()).unwrap();
         assert_eq!(legacy, crate::SystemSettings::default());

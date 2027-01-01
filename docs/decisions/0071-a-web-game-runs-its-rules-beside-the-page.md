@@ -1,4 +1,4 @@
-# 0070: A Web game runs its rules beside the page
+# 0071: A Web game runs its rules beside the page
 
 Status: implemented in the Web player (`web/player/launch.mjs`, `web/shared/runtime-backend.mjs`) and the exporter.
 

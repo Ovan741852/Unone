@@ -1,9 +1,12 @@
-# Optional Luau batch jobs
+# Luau batch jobs
 
-Status: callable runtime API. Enable `"systems": {"jobs": true}` in
-`project.unone.json`; selected player builds include the optional Cargo `jobs`
-feature. It is disabled by default. Algorithms, choosing batches and applying
-results belong to game Luau. Rust owns isolation, scheduling and diagnostics.
+Status: callable runtime API, in every game, with nothing to switch on: a game hands
+over its work and the engine shares it out to its threads. No thread starts before the
+first job. Where a device gives no thread, or none has started yet, a job runs beside
+the rules instead, with the same result. `"systems": {"jobs": ...}` and `job_policy`
+were switches once; they are read and mean nothing (decision 0072). Algorithms, choosing
+batches and applying results belong to game Luau. Rust owns isolation, scheduling and
+diagnostics.
 
 | Host | Executor | Parallel |
 | --- | --- | --- |
@@ -59,19 +62,16 @@ See [`jobs-scheduler-lab`](../_Games/jobs-scheduler-lab) for a complete example.
 
 ## Web dispatch and AI inspection
 
-`player.presentation.json` accepts:
+The player asks the device: up to two Workers, two logical cores kept for other work,
+per-worker memory estimated conservatively from WASM capacity (minimum 32 MiB) within a
+budget from the device memory when reported. Missing capability information chooses
+conservative limits. This is a resource estimate, not a hard browser process-memory limit.
 
-```json
-{"job_policy":{"mode":"auto","max_workers":2,"memory_budget_mb":128}}
-```
-
-Modes: `auto`, `inline`, `workers`. The cap is 0–4. Auto reserves two logical cores
-for other work, estimates per-worker memory conservatively from WASM capacity
-(minimum 32 MiB), and limits its budget using device memory when reported. Missing
-capability information chooses conservative limits; no Worker support uses inline
-in auto mode and explicitly errors in forced-workers mode. Workers start lazily.
-This is a resource estimate, not a hard browser process-memory limit. The initial
-worker count stays fixed during a loaded session. After four measured executions,
+The first job starts the first Worker, with the runtime the page already has: nothing is
+downloaded. Until it is open jobs run beside the rules, so that no frame waits for it. A
+Worker that does not open leaves the work to the others, or to the rules' own Worker; the
+console says `JOB_WORKER_UNAVAILABLE`. (The job fixtures pass `jobPolicy` to
+`createRuntimeBackend` to hold it to one way.) After four measured executions,
 kernels averaging below 0.25 ms can run inline in the isolated executor; this
 heuristic changes placement only, never the next-tick visibility contract.
 

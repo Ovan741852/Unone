@@ -29,7 +29,8 @@ export function resolveSystems(root,declared={}){
  for(const m of source.matchAll(expression))defaults.set(m[1],{enabled:m[2]==='true',optional:m[3]==='true'});
  requireThat(defaults.size>=15&&defaults.has('world')&&defaults.has('ui'),'WEB_REFRESH_SYSTEM_CONTRACT');
  requireThat(declared&&typeof declared==='object'&&!Array.isArray(declared),'WEB_REFRESH_SYSTEMS_INVALID');
- for(const [name,on]of Object.entries(declared)){const d=defaults.get(name);requireThat(d&&typeof on==='boolean'&&(on||d.optional),'WEB_REFRESH_SYSTEMS_INVALID',name);d.enabled=on;}
+ for(const [name,on]of Object.entries(declared)){if(name==='jobs')continue; // once a switch, see systems.rs
+  const d=defaults.get(name);requireThat(d&&typeof on==='boolean'&&(on||d.optional),'WEB_REFRESH_SYSTEMS_INVALID',name);d.enabled=on;}
  return [...defaults].filter(([,d])=>d.enabled).map(([name])=>name).sort(order);
 }
 function replace(text,from,to){requireThat(text.split(from).length===2,'WEB_REFRESH_HOST_CONTRACT',from);return text.replace(from,to);}

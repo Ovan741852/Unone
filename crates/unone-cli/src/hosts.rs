@@ -12,8 +12,8 @@ mod without_gpu;
 #[cfg(test)]
 pub(crate) use presentation::STARTUP_LOGO_MAX_BYTES;
 pub use presentation::{
-    FontSubsetSettings, JobPolicy, MissingGlyphPolicy, PresentationSettings, PresentationUi, RendererMode, StartupScreen,
-    load_presentation, validate_startup_logo,
+    FontSubsetSettings, MissingGlyphPolicy, PresentationSettings, PresentationUi, RendererMode, StartupScreen, load_presentation,
+    validate_startup_logo,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -62,7 +62,6 @@ const WEB_PRESENTATION_KEYS: &[&str] = &[
     "projected_material_profile",
     "physical_input",
     "simulate_ahead",
-    "job_policy",
     "spatial_backend",
     "interpolation",
     "interpolate_instances",
@@ -308,15 +307,12 @@ fn web_only_fields(presentation: &PresentationSettings) -> Vec<&'static str> {
     if !presentation.interpolate_instances.is_empty() {
         keys.push("interpolate_instances");
     }
-    if presentation.job_policy != JobPolicy::default() {
-        keys.push("job_policy");
-    }
     keys
 }
 
 #[cfg(test)]
 mod tests {
-    use super::presentation::{JobMode, SpatialBackend};
+    use super::presentation::SpatialBackend;
     use super::*;
 
     #[test]
@@ -744,16 +740,10 @@ mod tests {
         ahead(json!({})).unwrap();
         let physical = json!({"physical_input": "ordered_physical_v1"});
         assert!(ahead(physical).unwrap_err().to_string().contains("SIMULATE_AHEAD_PHYSICAL_INPUT_UNSUPPORTED"));
-        let workers = PresentationSettings {
-            job_policy: JobPolicy { mode: JobMode::Workers, ..JobPolicy::default() },
-            ..PresentationSettings::default()
-        };
-        assert!(native_wgpu_export_gate(&quiet, Some(&workers)).unwrap_err().to_string().contains("job_policy"));
-        native_wgpu_export_gate(
-            &quiet,
-            Some(&PresentationSettings { job_policy: JobPolicy::default(), ..PresentationSettings::default() }),
-        )
-        .unwrap();
+        // Gone, and read as before: a project that still names it exports for every host.
+        let named: PresentationSettings = serde_json::from_value(json!({"job_policy": {"mode": "workers", "max_workers": 4}})).unwrap();
+        native_wgpu_export_gate(&quiet, Some(&named)).unwrap();
+        assert!(!serde_json::to_string(&named).unwrap().contains("job_policy"));
         let spine = unone_engine::SystemSettings::resolve(&std::collections::BTreeMap::from([("spine".into(), true)])).unwrap();
         let err = native_wgpu_export_gate(&spine, None).unwrap_err().to_string();
         assert!(err.contains("spine"));

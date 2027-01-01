@@ -105,6 +105,10 @@ impl SystemSettings {
     pub fn resolve(declared: &BTreeMap<String, bool>) -> Result<Self, Box<Diagnostic>> {
         let mut settings = Self::default();
         for (id, enabled) in declared {
+            // Once a switch: every package exported before 2027 says `"jobs": false`. It means nothing any more.
+            if id == "jobs" {
+                continue;
+            }
             let Some(descriptor) = describe(id).filter(|descriptor| descriptor.id == *id) else {
                 let mut diagnostic = Diagnostic::error(
                     "SYSTEM_UNKNOWN",
@@ -342,14 +346,14 @@ fn descriptors() -> Vec<SystemDescriptor> {
     vec![
         descriptor(
             "jobs",
-            "Isolated game-owned Luau buffer jobs; native background threads, Web inline backend.",
+            "Isolated game-owned Luau buffer jobs, shared out to the engine's worker threads; without threads they run beside the rules.",
             SystemStatus::Available,
-            false,
             true,
+            false,
             vec!["api.jobs.register", "api.jobs.submit", "api.jobs.take", "api.jobs.cancel", "api.jobs.reset"],
             vec!["world.jobs"],
-            "When disabled, api.jobs reports SYSTEM_DISABLED; no worker pool starts.",
-            "Enable for independent coarse batches; Web v1 is synchronous, not a Web Worker or arbitrary WASM module executor.",
+            "Always there. No thread starts before a game submits its first job.",
+            "Not applicable.",
         ),
         descriptor(
             "world",
@@ -584,6 +588,9 @@ mod tests {
 
         let required = BTreeMap::from([("observation".to_string(), false)]);
         assert_eq!(SystemSettings::resolve(&required).unwrap_err().code, "SYSTEM_NOT_OPTIONAL");
+
+        let before = BTreeMap::from([("jobs".to_string(), false)]);
+        assert!(SystemSettings::resolve(&before).unwrap().is_enabled("jobs"));
 
         let host_required = BTreeMap::from([("spine".to_string(), true)]);
         assert!(SystemSettings::resolve(&host_required).unwrap().is_enabled("spine"));

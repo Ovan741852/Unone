@@ -7,7 +7,7 @@ import {scriptToHandOver} from './open-worker.mjs';
 // How many of the runtime's parts of a garbage collection are done at once: together well below a millisecond.
 const PARTS=16;
 const commandEncoder=new TextEncoder(),controlDecoder=new TextDecoder('utf-8',{fatal:true});
-export function createRuntimeCore(module,{url,jobPolicy={},device={},spatialBackend='cpu',createSpatialExecutor,requirePhysicalViewport=true,profile=false,readDeferredSource,observationDigest=true,packEntityPoses=false,packParticles=null,observationKeys=null}={}){
+export function createRuntimeCore(module,{url,jobPolicy={},engine={},device={},spatialBackend='cpu',createSpatialExecutor,requirePhysicalViewport=true,profile=false,readDeferredSource,observationDigest=true,packEntityPoses=false,packParticles=null,observationKeys=null}={}){
  if(typeof requirePhysicalViewport!=='boolean')throw Error('VIEWPORT_POLICY_INVALID');
  if(typeof observationDigest!=='boolean')throw Error('OBSERVATION_DIGEST_POLICY_INVALID');
  // Publications carry observation_digest (SHA-256 of the canonical world) unless the host only presents: hashing every
@@ -40,7 +40,7 @@ export function createRuntimeCore(module,{url,jobPolicy={},device={},spatialBack
  const read=()=>readObservation(module,undefined,reading),binary=createBinaryJobTransport(module);
  function send(name,value){const bytes=commandEncoder.encode(JSON.stringify(value)),p=module._unone_web_alloc(bytes.length);module.HEAPU8.set(bytes,p);if(module[name](p,bytes.length)!==0)throw Error(JSON.stringify(read()));}
  let deferred=null;
- let loaded=false,closed=false,latest,pool,policy={workers:0,reason:'jobs_disabled'},pending=[],fault=null,instanceTransport=1,spritePlanRevision=null,imageGroupRevision=null,markRevision=0,markSequence=0;
+ let loaded=false,closed=false,latest,pool,policy={workers:0,reason:'not_loaded'},pending=[],fault=null,instanceTransport=1,spritePlanRevision=null,imageGroupRevision=null,markRevision=0,markSequence=0;
  function withSpriteResourcePlan(value){
   if(typeof module._unone_web_sprite_resources_request!=='function')return value;
   send('_unone_web_sprite_resources_request',{kind:'plan',after:spritePlanRevision});
@@ -133,10 +133,10 @@ export function createRuntimeCore(module,{url,jobPolicy={},device={},spatialBack
     if(typeof module._unone_web_set_ui_transport==='function'){
      if(module._unone_web_set_ui_transport(1)!==0)throw Error('UI_IMAGE_TRANSPORT_UNAVAILABLE');latest=read();
     }
-    if(command.payload.config?.systems?.jobs===true){
+    if(typeof module._unone_web_jobs_request==='function'){
       policy=chooseJobWorkers(jobPolicy,{...device,workerAvailable:typeof globalThis.Worker==='function',heapBytes:module.HEAPU8.buffer.byteLength});
-      if(policy.workers>0){jobRequest(module,{kind:'configure',workers:policy.workers});pool=createJobPool({url,workers:policy.workers,executeInline:work=>binary.execute(work)});}
-    } else policy={workers:0,reason:'jobs_disabled'};
+      if(policy.workers>0){jobRequest(module,{kind:'configure',workers:policy.workers});pool=createJobPool({url,workers:policy.workers,engine,executeInline:work=>binary.execute(work)});}
+    } else policy={workers:0,reason:'no_job_abi'};
     deferred=createDeferredDataHost(module,command.payload,{baseURL:command.contentBaseURL,readSource:readDeferredSource});
     deferred?.refresh();
     loaded=true;latest=withProfileMarks(withImageGroupPlan(withSpriteResourcePlan(latest)));return latest;

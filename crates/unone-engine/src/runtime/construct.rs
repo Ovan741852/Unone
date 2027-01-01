@@ -158,7 +158,7 @@ impl Blueprint {
         if let Some(insets) = viewport_safe_area {
             cells.ui_viewport.borrow_mut().set_insets(insets)?;
         }
-        register_job_modules((&config, &paths), &systems, &cells, job_sources.as_ref())?;
+        register_job_modules((&config, &paths), &cells, job_sources.as_ref())?;
         let failed = |message: String| Box::new(script_diagnostic(&paths, message));
         cells.host_time.borrow_mut().begin("start", 0).map_err(failed)?;
         script_load::first_load(&mut script, &mut files, (&config, &paths), &mut startup)?;
@@ -217,19 +217,15 @@ fn apply_project_config(config: &ProjectConfig, systems: &SystemSettings, world:
     Ok(())
 }
 
-/// Job modules need the jobs system; host-provided sources must name
-/// exactly the declared modules. Without the jobs feature nothing registers.
+/// Host-provided sources must name exactly the declared modules. Without the
+/// jobs feature nothing registers.
 #[cfg_attr(not(feature = "jobs"), allow(unused_variables))]
 fn register_job_modules(
     (config, paths): (&ProjectConfig, &ProjectPaths),
-    systems: &SystemSettings,
     cells: &ApiState,
     sources: Option<&BTreeMap<String, String>>,
 ) -> Result<(), Box<Diagnostic>> {
     let failed = |message: String| Box::new(script_diagnostic(paths, message));
-    if !config.job_scripts.is_empty() && !systems.is_enabled("jobs") {
-        return Err(failed("JOB_MODULES_REQUIRE_JOBS_SYSTEM".into()));
-    }
     if sources.is_some_and(|sources| sources.keys().ne(config.job_scripts.keys())) {
         return Err(failed("JOB_MODULE_SOURCE_MISMATCH".into()));
     }

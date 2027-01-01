@@ -3,7 +3,6 @@
   "entry_script": "main.luau",
   "main_scene": "scene.json",
   "systems": {
-    "jobs": true,
     "physics2d": false,
     "physics3d": false,
     "audio": false,

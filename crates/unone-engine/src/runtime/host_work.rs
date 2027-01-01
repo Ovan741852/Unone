@@ -62,11 +62,14 @@ impl JobsHost<'_> {
     /// UJB1 host transport; opaque payloads never pass through JSON values.
     pub fn binary_request(&self, bytes: &[u8]) -> Result<Vec<u8>, String> {
         #[cfg(feature = "jobs")]
-        if self.0.systems.is_enabled("jobs") {
-            return self.0.cells.jobs.borrow_mut().binary(bytes);
+        {
+            self.0.cells.jobs.borrow_mut().binary(bytes)
         }
-        let _ = bytes;
-        Err("JOBS_SYSTEM_DISABLED".into())
+        #[cfg(not(feature = "jobs"))]
+        {
+            let _ = bytes;
+            Err("JOBS_SYSTEM_NOT_COMPILED".into())
+        }
     }
 
     /// Run one job here, for a host whose workers hold no runtime.
@@ -85,11 +88,14 @@ impl JobsHost<'_> {
     /// Host-only executor transport. Never exposed to game Lua.
     pub fn request(&self, request: serde_json::Value) -> Result<serde_json::Value, String> {
         #[cfg(feature = "jobs")]
-        if self.0.systems.is_enabled("jobs") {
-            return self.0.cells.jobs.borrow_mut().host(request);
+        {
+            self.0.cells.jobs.borrow_mut().host(request)
         }
-        let _ = request;
-        Err("JOBS_SYSTEM_DISABLED".into())
+        #[cfg(not(feature = "jobs"))]
+        {
+            let _ = request;
+            Err("JOBS_SYSTEM_NOT_COMPILED".into())
+        }
     }
 
     pub fn execute(request: serde_json::Value) -> Result<serde_json::Value, String> {
@@ -107,9 +113,12 @@ impl JobsHost<'_> {
     /// Diagnostic-only executor capabilities and costs; never available to gameplay.
     pub fn report(&self) -> Option<serde_json::Value> {
         #[cfg(feature = "jobs")]
-        if self.0.systems.is_enabled("jobs") {
-            return Some(self.0.cells.jobs.borrow().report());
+        {
+            Some(self.0.cells.jobs.borrow().report())
         }
-        None
+        #[cfg(not(feature = "jobs"))]
+        {
+            None
+        }
     }
 }

@@ -150,9 +150,7 @@ impl<'a> Frame<'a> {
         // External jobs may still be pending. Keep that preflight retryable
         // before activating the spatial update phase.
         #[cfg(feature = "jobs")]
-        if systems.is_enabled("jobs") {
-            cells.jobs.borrow_mut().begin(frame).map_err(failed)?;
-        }
+        cells.jobs.borrow_mut().begin(frame).map_err(failed)?;
         cells.spatial.borrow_mut().begin(frame).map_err(failed)?;
         let scopes = FrameScopes::begin(cells, script, data).map_err(failed)?;
         Ok(Self { cells, script, systems, paths, scopes })
@@ -218,9 +216,7 @@ impl<'a> Frame<'a> {
             // Dropped before vm_probe finishes, which restores the same slot.
             let _watch = self.script.watch("Game.update");
             #[cfg(feature = "jobs")]
-            if self.systems.is_enabled("jobs") {
-                jobs::pump_schedules(self.script.lua(), &self.cells.jobs, self.script.api()).map_err(|e| self.error(e))?;
-            }
+            jobs::pump_schedules(self.script.lua(), &self.cells.jobs, self.script.api()).map_err(|e| self.error(e))?;
             Ok(self.script.update())
         });
         let script_time = told + script_time;
@@ -309,7 +305,7 @@ impl<'a> Frame<'a> {
     /// A failed update or physics step retires this frame's jobs and spatial work.
     fn abort_work(&self, explanation: &str) {
         #[cfg(feature = "jobs")]
-        self.cells.jobs.borrow_mut().fail(explanation.to_string());
+        self.cells.jobs.borrow_mut().abort_tick(explanation.to_string());
         self.cells.spatial.borrow_mut().abort_tick(explanation.to_string());
     }
 
@@ -324,13 +320,11 @@ impl<'a> Frame<'a> {
     /// retires the spatial work; a spatial failure fails the jobs.
     fn finish_work(&self) -> Result<(), Box<Diagnostic>> {
         #[cfg(feature = "jobs")]
-        if self.systems.is_enabled("jobs") {
-            self.cells.jobs.borrow_mut().finish().map_err(|message| self.abort_spatial(message))?;
-        }
+        self.cells.jobs.borrow_mut().finish().map_err(|message| self.abort_spatial(message))?;
         let spatial_result = self.cells.spatial.borrow_mut().finish();
         if let Err(error) = spatial_result {
             #[cfg(feature = "jobs")]
-            self.cells.jobs.borrow_mut().fail(error.clone());
+            self.cells.jobs.borrow_mut().abort_tick(error.clone());
             // finish already retired work and retained its detailed terminal
             // diagnostic. Do not overwrite it with a generic host failure.
             return Err(self.error(error));
@@ -421,8 +415,8 @@ impl EngineRuntime {
             snapshot.spatial = self.cells.spatial.borrow().snapshot();
             snapshot.recovered_errors = self.cells.errors.borrow().report();
             #[cfg(feature = "jobs")]
-            if self.systems.is_enabled("jobs") {
-                snapshot.jobs = Some(self.cells.jobs.borrow().snapshot());
+            {
+                snapshot.jobs = self.cells.jobs.borrow().observed();
             }
         });
         snapshot.observations = self.observe_part(ObservedPart::Observations, || self.cells.observations.borrow().clone());

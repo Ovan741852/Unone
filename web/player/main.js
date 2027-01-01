@@ -260,7 +260,7 @@ async function openFonts(declared){
 }
 async function openRuntime({presentation,kind}){
  startupScreen.start('runtime');
- const runtime=await createRuntimeBackend({kind,url:launch.runtimeUrl(),jobPolicy:presentation.job_policy,spatialBackend:presentation.spatial_backend??'cpu',
+ const runtime=await createRuntimeBackend({kind,url:launch.runtimeUrl(),spatialBackend:presentation.spatial_backend??'cpu',
   requirePhysicalViewport:launch.needsPhysicalViewport(presentation),observationDigest:launch.keepsDigest(),observationKeys:launch.observationKeys(presentation),
   readDeferredSource:async(source,signal)=>{
    reading++;
