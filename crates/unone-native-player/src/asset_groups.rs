@@ -167,12 +167,14 @@ impl AssetGroups {
         }
     }
 
-    /// The system is short of memory: what was got ready ahead goes, and is loaded once it is needed.
-    pub(crate) fn let_go(&mut self) {
+    /// The system is short of memory: what was got ready ahead goes, and is loaded once it is needed. Returns its bytes.
+    pub(crate) fn let_go(&mut self) -> u64 {
+        let (_, before) = self.used();
         for (name, hold) in self.held.iter_mut().filter(|(_, hold)| !hold.needed && hold.error.is_none()) {
             hold.error = Some(format!("IMAGE_ASSET_GROUP_MEMORY: {name} was let go, the system is short of memory"));
         }
         self.drop_unheld();
+        before - self.used().1
     }
 
     /// Load missing members, those of needed groups first. `picture` uploads one within the bytes left; its flag says the
@@ -390,14 +392,14 @@ mod tests {
     fn when_memory_is_short_only_what_is_needed_stays() {
         let package = package();
         let mut groups = groups(&package, Budget { max_bytes: 512, max_entries: 8 });
-        groups.accept(asked(1, &["cave"], &["town"], &[]));
+        groups.accept(asked(1, &["town"], &["cave"], &[]));
         settle(&mut groups, &package);
-        groups.let_go();
+        assert_eq!(groups.let_go(), 16, "the bat; the tree stands in the town too");
         settle(&mut groups, &package);
-        assert_eq!(groups.pictures().collect::<Vec<_>>(), ["bat", "logo", "tree"], "the cave and the menu");
-        let town = groups.receipts().into_iter().find(|row| row.name == "town").unwrap();
-        assert!(town.error.unwrap().contains("IMAGE_ASSET_GROUP_MEMORY"));
-        groups.accept(asked(2, &["town"], &[], &[]));
+        assert_eq!(groups.pictures().collect::<Vec<_>>(), ["logo", "tree"], "the town and the menu");
+        let cave = groups.receipts().into_iter().find(|row| row.name == "cave").unwrap();
+        assert!(cave.error.unwrap().contains("IMAGE_ASSET_GROUP_MEMORY"));
+        groups.accept(asked(2, &["cave"], &[], &[]));
         settle(&mut groups, &package);
         assert_eq!(groups.receipts().last().unwrap().state, ImageGroupState::Ready);
     }

@@ -342,9 +342,10 @@ impl Textures {
         self.bytes.retain(|id, _| !gone.contains(id));
     }
 
-    /// The next frame keeps only what it needs.
-    pub(super) fn let_go_of_idle(&mut self) {
+    /// The next frame keeps only what it needs. Returns the bytes of the others.
+    pub(super) fn let_go_of_idle(&mut self) -> u64 {
         self.idle_limit = 0;
+        self.idle_bytes()
     }
 
     fn idle_bytes(&self) -> u64 {

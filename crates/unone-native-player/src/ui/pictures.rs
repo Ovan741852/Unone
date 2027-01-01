@@ -290,16 +290,19 @@ impl Pictures {
         self.ahead = None;
     }
     /// Of the pictures the page does not show, keep those shown most recently that fit `limit` bytes together.
-    pub(super) fn keep_idle(&mut self, limit: u64) {
+    /// Returns the bytes of the others.
+    pub(super) fn keep_idle(&mut self, limit: u64) -> u64 {
         let mut idle: Vec<(u64, String, u64)> = self.held.iter().filter(|(_, p)| p.used != self.turn)
             .map(|(id, p)| (p.used, id.clone(), p.bytes)).collect();
-        let mut bytes: u64 = idle.iter().map(|(_, _, bytes)| bytes).sum();
+        let all: u64 = idle.iter().map(|(_, _, bytes)| bytes).sum();
+        let mut bytes = all;
         idle.sort();
         for (_, id, size) in idle {
             if bytes <= limit { break; }
             bytes -= size;
             self.held.remove(&id);
         }
+        all - bytes
     }
 }
 

@@ -16,9 +16,8 @@ impl Renderer {
 
     /// While the game is played: every picture it does not show goes, and is loaded when it is shown again.
     pub(crate) fn let_go_of_idle(&mut self) {
-        self.residency.groups_mut().let_go();
-        self.textures.let_go_of_idle();
-        self.ui.let_go_of_idle();
+        let bytes = self.residency.groups_mut().let_go() + self.textures.let_go_of_idle() + self.ui.let_go_of_idle();
+        println!("UNONE_PICTURES_LET_GO: {} MB", bytes >> 20);
     }
 
     /// From now on the system may take the pictures, until `enter_window`.

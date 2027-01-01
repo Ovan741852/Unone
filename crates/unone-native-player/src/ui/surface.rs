@@ -155,10 +155,10 @@ impl Surface {
         })
     }
 
-    /// Pictures the page does not show go.
-    pub(crate) fn let_go_of_idle(&mut self) {
+    /// Pictures the page does not show go. Returns their bytes.
+    pub(crate) fn let_go_of_idle(&mut self) -> u64 {
         // A page that waits for its pictures holds some already, and the page before is still shown.
-        if self.waiting.is_none() { self.pictures.keep_idle(0); }
+        if self.waiting.is_none() { self.pictures.keep_idle(0) } else { 0 }
     }
 
     pub(crate) fn stop_decoding(&mut self) {
