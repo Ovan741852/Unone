@@ -1,7 +1,7 @@
 # 0071: A page is painted with no more than each part needs
 
-Status: implemented in the native player (`ui.wgsl`, `ui/paints.rs`, `ui/runs.rs`, `render/clock.rs`). The Web player's pages are
-drawn by the browser.
+Status: implemented in the native player (`ui.wgsl`, `ui/paints.rs`, `ui/runs.rs`, `bloom.wgsl`,
+`render/clock.rs`, `render/pace.rs`). The Web player's pages are drawn by the browser.
 
 ## The gap
 
@@ -34,8 +34,12 @@ no other place of it is ever asked for. So it is not a guess, and a game does no
   the sake of its paint (`runs.rs`).
 - A picture that is not made smaller and is shown to its very edge is not held off that edge: the sampler stops there by itself.
 
+**The pass that puts a glow over the scene has a program that does not read the depth** (`composite_flat`). Shading in corners and fog
+were switched off in every game that was measured, and still took a tenth of the pass.
+
 **The GPU is asked for a frame's times when it is through with the frame.** Asked for at once, the pass that paints the screen had no end
 yet in 24 of 25 frames, and a page is that pass. A 3D world keeps its pace by the time until that pass, as before (`UNTIL_SCREEN`).
+The GPU's speed is followed in games without one too, so that a phone's log tells it.
 
 ## What was measured
 
@@ -48,8 +52,11 @@ An M4 at a phone's size, the same frames with both players in turn, the GPU at f
 | matchwar | 0.333 to 0.207 | -38 % | -38 % |
 | clap-track | 0.285 to 0.185 | -35 % | -18 % |
 | crazy-barber | 0.245 to 0.163 | -33 % | -31 % |
-| sea-fortress | 0.363 to 0.293 | -19 % | -14 % |
+| sea-fortress, its glow in the same pass | 0.363 to 0.293 | -19 % | -14 % |
 | smash-circuit | 0.202 to 0.175 | -13 % | 0 % |
+
+The program without the depth came after that: another 12 % of sea-fortress' last pass and 13 % of lantern-brawl's, 8 and 3 % of the
+frame, with the same pictures.
 
 The processor's time stayed as it was. 600 rectangles by chance show the same to the last bit with their own paint and with the one for
 everything; so did 15 of 16 frames of eight games, and in the other one pixel differed by 3 of 255. Not known from a phone yet.

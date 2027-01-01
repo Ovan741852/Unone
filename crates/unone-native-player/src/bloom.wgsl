@@ -164,10 +164,18 @@ fn composite(in: VsOut) -> @location(0) vec4<f32> {
     // The scene may be smaller than what it is shown on: its own texel here.
     let p = vec2<i32>(floor(in.uv * vec2<f32>(textureDimensions(depth_image))));
     let scene = textureSample(image, linear_sampler, in.uv).rgb;
-    let glow = textureSample(bloom, linear_sampler, in.uv).rgb;
-    var color = scene * (1.0 - clamp(occlusion(p) / 12.0 * look.fog.w, 0.0, 0.65));
-    color = mix(color, look.fog_color.rgb, fog_amount(p));
-    color += glow * params.x;
+    let shaded = scene * (1.0 - clamp(occlusion(p) / 12.0 * look.fog.w, 0.0, 0.65));
+    return finished(mix(shaded, look.fog_color.rgb, fog_amount(p)), in.uv);
+}
+
+// The same for a look that does not read the depth. What is switched off in a program still takes a GPU's time.
+@fragment
+fn composite_flat(in: VsOut) -> @location(0) vec4<f32> {
+    return finished(textureSample(image, linear_sampler, in.uv).rgb, in.uv);
+}
+
+fn finished(scene: vec3<f32>, uv: vec2<f32>) -> vec4<f32> {
+    var color = scene + textureSample(bloom, linear_sampler, uv).rgb * params.x;
     if (params.z > 1.5) {
         color = aces(color, params.y);
     } else if (params.z > 0.5) {
@@ -179,7 +187,7 @@ fn composite(in: VsOut) -> @location(0) vec4<f32> {
         color = max((g - 0.18) * look.grade.y + 0.18, vec3<f32>(0.0));
     }
     if (look.grade.w > 0.0) {
-        let edge = smoothstep(look.vignette.w, look.vignette.w + look.camera.x, length(in.uv - vec2<f32>(0.5)) * 1.41421356);
+        let edge = smoothstep(look.vignette.w, look.vignette.w + look.camera.x, length(uv - vec2<f32>(0.5)) * 1.41421356);
         color = mix(color, look.vignette.rgb, edge * look.grade.w);
     }
     return vec4<f32>(color, 1.0);

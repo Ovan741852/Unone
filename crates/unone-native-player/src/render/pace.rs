@@ -83,11 +83,16 @@ impl Pace {
         !self.too_much.is_empty()
     }
 
-    /// The times of the frames that came back, oldest first, while so many more are `under_way`.
-    pub(super) fn take(&mut self, frames: &[BTreeMap<&'static str, f64>], under_way: usize, range: [f64; 2]) {
+    /// The times of the frames that came back, oldest first, while so many more are `under_way`. Without a `range` there is
+    /// no world whose size could change, and only the GPU's speed is followed.
+    pub(super) fn take(&mut self, frames: &[BTreeMap<&'static str, f64>], under_way: usize, range: Option<[f64; 2]>) {
         for (at, frame) in frames.iter().enumerate() {
             let Some(ms) = frame.get(UNTIL_SCREEN).or(frame.get("frame")) else { continue };
-            self.took(*ms, frame.get(GAUGE).copied(), range, frames.len() - at - 1 + under_way);
+            let gauge = frame.get(GAUGE).copied();
+            match range {
+                Some(range) => self.took(*ms, gauge, range, frames.len() - at - 1 + under_way),
+                None => { self.mean_with(*ms, gauge); }
+            }
         }
     }
 
@@ -117,15 +122,21 @@ impl Pace {
             let needed = self.too_much.drain(..).sum::<f64>() / SURE as f64;
             self.shrink(needed, range);
         }
+        if let Some(mean) = self.mean_with(ms, gauge) {
+            self.look(mean, range);
+        }
+    }
+
+    /// The share of their time that the last frames took, once there are enough of them.
+    fn mean_with(&mut self, ms: f64, gauge: Option<f64>) -> Option<f64> {
         self.total += ms;
         self.frames += 1;
         self.gauges.extend(gauge);
-        if self.frames == FRAMES {
-            let mean = self.total / FRAMES as f64 / FRAME_MS;
-            (self.total, self.frames) = (0., 0);
-            self.look_at_gauge(mean > LATE);
-            self.look(mean, range);
-        }
+        if self.frames < FRAMES { return None; }
+        let mean = self.total / FRAMES as f64 / FRAME_MS;
+        (self.total, self.frames) = (0., 0);
+        self.look_at_gauge(mean > LATE);
+        Some(mean)
     }
 
     /// What is late runs at full speed, also where that is less than it was: a warm phone slows down.
@@ -170,6 +181,17 @@ impl Pace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_game_without_a_world_tells_the_gpus_speed_and_changes_no_size() {
+        let mut pace = Pace::default();
+        let frames = |ms: f64, gauge: f64| vec![BTreeMap::from([("frame", ms), (GAUGE, gauge)]); FRAMES as usize];
+        pace.take(&frames(3., 0.3), 0, None);
+        pace.take(&frames(9., 0.9), 0, None);
+        assert!((pace.speed().unwrap() - 1. / 3.).abs() < 1e-9);
+        pace.take(&frames(40., 0.9), 0, None);
+        assert_eq!((pace.scale([0.5, 1.]), pace.in_a_hurry()), (Pace::default().scale([0.5, 1.]), false));
+    }
 
     #[test]
     fn a_world_has_two_pixels_to_a_point_at_most() {

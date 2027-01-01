@@ -41,6 +41,8 @@ pub(super) struct PostPrograms {
     extract: wgpu::RenderPipeline,
     blur: wgpu::RenderPipeline,
     composite: wgpu::RenderPipeline,
+    /// For a look that does not read the depth.
+    composite_flat: wgpu::RenderPipeline,
     fxaa: wgpu::RenderPipeline,
     scene_format: wgpu::TextureFormat,
     surface_format: wgpu::TextureFormat,
@@ -56,14 +58,15 @@ impl PostPrograms {
             (plain, "extract", glow_format, "native-bloom-extract-pipeline"),
             (plain, "blur", glow_format, "native-bloom-blur-pipeline"),
             (look, "composite", surface_format, "native-bloom-composite-pipeline"),
+            (look, "composite_flat", surface_format, "native-bloom-composite-flat-pipeline"),
             (plain, "fxaa", surface_format, "native-fxaa-pipeline"),
         ];
         let built = in_parallel(passes.len(), usize::MAX, |i| {
             let (program, entry, format, label) = passes[i];
             PostChain::pipeline(device, program, entry, format, label)
         });
-        let [extract, blur, composite, fxaa] = built.try_into().expect("one program a pass");
-        Self { extract, blur, composite, fxaa, layout, look_layout, scene_format, surface_format }
+        let [extract, blur, composite, composite_flat, fxaa] = built.try_into().expect("one program a pass");
+        Self { extract, blur, composite, composite_flat, fxaa, layout, look_layout, scene_format, surface_format }
     }
 }
 
@@ -402,12 +405,16 @@ impl PostChain {
             Self::fullscreen(encoder, "native-bloom-blur-vertical", &t.bright_a_view, &self.programs.blur, &[&t.blur_v_group], clock);
         }
         let antialias = self.settings.is_some_and(|post| post.fxaa);
-        let look = if self.reads_depth() { &t.look_group } else { &t.flat_look_group };
+        let (pipeline, look) = if self.reads_depth() {
+            (&self.programs.composite, &t.look_group)
+        } else {
+            (&self.programs.composite_flat, &t.flat_look_group)
+        };
         let composite = [&t.composite_group, look];
         if !antialias {
-            return Self::fullscreen(encoder, "native-bloom-composite", target, &self.programs.composite, &composite, clock);
+            return Self::fullscreen(encoder, "native-bloom-composite", target, pipeline, &composite, clock);
         }
-        Self::fullscreen(encoder, "native-bloom-composite", &t.post_view, &self.programs.composite, &composite, clock);
+        Self::fullscreen(encoder, "native-bloom-composite", &t.post_view, pipeline, &composite, clock);
         Self::fullscreen(encoder, "native-fxaa", target, &self.programs.fxaa, &[&t.fxaa_group], clock)
     }
 }

@@ -212,9 +212,7 @@ impl Renderer {
     fn take_gpu_times(&mut self) {
         let frames = self.clock.times(self.gpu.device(), self.gpu.queue());
         let range @ [least, most] = self.scale_range();
-        if least < most && !self.is_2d {
-            self.pace.take(&frames, self.clock.under_way(), range);
-        }
+        self.pace.take(&frames, self.clock.under_way(), (least < most && !self.is_2d).then_some(range));
         if self.timed.is_some() {
             self.gpu_times.extend(frames);
         }
