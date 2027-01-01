@@ -385,6 +385,12 @@ then as `transparent` and two-sided; `cutout` and `additive` are never guessed.
 One with a vertex stage or samplers is tried at once, the others when the game
 has its first shader mesh. Tool runs wait for every program and guess none.
 
+Safari on a phone does the last of that work only when something is first drawn with a program, and the page
+stands still for it, 0.05 to 0.4 s each. A game that has a quiet moment (its title, a loading page) can have it done
+there: put up a mesh without any extent, its three corners in one place, with the shader, the `blend` and the extra
+attributes the real one has, and remove it some seconds later. Nothing of it can be seen, and it is never waited for:
+it is drawn once its pictures and its program are there.
+
 In the Web player a mesh drawn before its shader is ready still waits, as does everything on a
 browser without `KHR_parallel_shader_compile`. A shader that fails to compile
 is reported when a mesh draws it, not while it is prepared. Renderer

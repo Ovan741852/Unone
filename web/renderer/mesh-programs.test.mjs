@@ -10,7 +10,7 @@ const bytes=values=>Buffer.from(values.buffer).toString('base64');
 let revision=0;
 const mesh=(shader,material={})=>({format:'f32le-p3-uv2-rgba4-u32-v1',vertex_count:3,index_count:3,revision:++revision,
   material:{blend:'transparent',double_sided:true,...(shader?{shader}:{}),...material},
-  vertices:bytes(new Float32Array(27)),indices:bytes(new Uint32Array([0,1,2]))});
+  vertices:bytes(Float32Array.from({length:27},(_,i)=>i%9<3?i:0)),indices:bytes(new Uint32Array([0,1,2]))});
 
 // A renderer and a driver whose compiles finish when the test says so.
 function setup(shader_materials={glow,smoke,water}){
