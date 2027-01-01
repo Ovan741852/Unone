@@ -18,7 +18,7 @@ function fakeGl({parallel=true}={}){
     attachShader:(p,s)=>{p.shaders.push(s);if(/BROKEN/.test(s.src))p.bad=true;p.name=s.src.match(/UNONE_MATERIAL:(\S+)/)?.[1]??p.name;},
     deleteProgram:p=>{p.deleted=true;log.deleted++;},
     getProgramParameter:(p,k)=>{if(k===0x91B1)return p.done;if(k===C.LINK_STATUS){if(!p.done){p.done=true;log.waits.push(p.name??'engine');}return !p.bad;}return 0;},
-    getAttribLocation:()=>0,getUniformLocation:()=>null,drawElementsInstanced:()=>{},
+    getAttribLocation:()=>0,getUniformLocation:()=>null,drawElementsInstanced:()=>{log.draws=(log.draws??0)+1;},
   };
   const gl=new Proxy(f,{get(t,k){if(k in t)return t[k];if(k in C)return C[k];if(typeof k!=='string')return undefined;
     if(/^[A-Z0-9_]+$/.test(k)){if(!consts.has(k))consts.set(k,next++);return consts.get(k);}
@@ -46,7 +46,7 @@ const shader_materials={glow:{fragment:shade('1.')},smoke:{fragment:shade('.5')}
 const bytes=values=>Buffer.from(values.buffer).toString('base64');
 let revision=0;
 const mesh=(shader,material={})=>({format:'f32le-p3-uv2-rgba4-u32-v1',vertex_count:3,index_count:3,revision:++revision,
-  material:{blend:'transparent',double_sided:true,shader,...material},vertices:bytes(new Float32Array(27)),indices:bytes(new Uint32Array([0,1,2]))});
+  material:{blend:'transparent',double_sided:true,shader,...material},vertices:bytes(Float32Array.from({length:27},(_,i)=>i%9<3?i:0)),indices:bytes(new Uint32Array([0,1,2]))});
 const camera3d={position:{x:0,y:5,z:5},target:{x:0,y:0,z:0},fov_degrees:50};
 const scene=(geometry3d,other={})=>({entities:{},particles:[],camera3d,shader_materials,geometry3d,...other});
 const ambient={color:'#ffffff',intensity:1},sun={direction:{x:0,y:-1,z:0},color:'#ffffff',intensity:1};
@@ -106,4 +106,18 @@ test('preparing goes on after the context is restored',async()=>{
   const lab=await setup(),glow=mesh('glow');
   lab.frames(scene({glow}));lab.loseContext();lab.frames(scene({glow}));
   assert.deepEqual(lab.frame(scene({glow,puff:mesh('smoke')})),nothing);
+});
+
+test('a mesh without extent is drawn as soon as its program is there, and nothing waits for it',async()=>{
+  const nowhere=bytes(new Float32Array(27));
+  const lab=await setup();
+  assert.deepEqual(lab.frame(scene({wide:mesh('glow')})).waits,['glow'],'what can be seen waits for its shader');
+  const other=await setup(),speck={...mesh('glow'),vertices:nowhere};
+  for(let i=0;i<3;i++)assert.deepEqual(other.frame(scene({speck})).waits,[],'still compiling');
+  assert.equal(other.log.draws??0,0);
+  other.frames(scene({speck}),2);
+  assert.ok(other.log.draws>0,'drawn once it is compiled');
+  const plain=await setup(),bare={...mesh('glow'),vertices:nowhere,material:{blend:'transparent'}};
+  plain.frame(scene({bare}));assert.equal(plain.log.draws??0,0);
+  plain.frames(scene({bare}),2);assert.ok(plain.log.draws>0,'also one without a shader of its own');
 });

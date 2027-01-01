@@ -165,6 +165,7 @@ function createPictureQueue(){
   };
 }
 // uploadTexture(texture): puts it on the GPU now (WebGLRenderer.initTexture).
+const BUILT={ready:()=>true};
 export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvature,dataTextures,sceneTextures=null,compileMesh,uploadTexture=null,stageTexture=null,now=()=>performance.now()}){
   const uploads=createUploadPace(uploadTexture,stageTexture,now),pictures=createPictureQueue();
   const records=new Map(),variants=new Map(),object=new THREE.Object3D();let rebuilds=0,updates=0,bufferGrowths=0,samplerBuilds=0,samplerDisposes=0;
@@ -518,6 +519,15 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
     });
     if(wanted){copiesPlaced+=count;copiesDrawn+=drawn;copiesSimpler+=drawn-full;}
   }
+  // A mesh without any extent shows nothing. A game puts one up so that its material is ready before it is needed: some
+  // browsers do that work only in the first draw, and the page stands still for it. So it is drawn like any other, but
+  // never waited for: not before its program, which is built beside the page, is there.
+  function waitsForProgram(record){
+    if(record.mesh.geometry.boundingSphere?.radius!==0)return false;
+    record.program??=compileMesh?.(record.mesh)??BUILT;
+    if(!record.program.ready())return true;
+    record.program=BUILT;return false;
+  }
   // Returns true while a declared texture is still loading. Placements are
   // published apart from mesh content; a mesh without one draws at the origin.
   // `world` supplies the scene's shader materials and the simulation clock. `shown` names the copies to draw of the
@@ -551,7 +561,7 @@ export function createGeometry3DRenderer(THREE,scene,{textureFor,memory,curvatur
       // An untextured mesh draws at once; a textured one waits for its image.
       if(mesh.texture&&!later&&!setTexture(record,mesh,specs))ready=false;
       if(!ready&&!later)pictures.waits(unseen);
-      show(record,mesh,count,row,places[record.item],ready);
+      show(record,mesh,count,row,places[record.item],ready&&!waitsForProgram(record));
       const reads=scenes!==null&&readsScene(definition);
       if(reads||record.reads){record.reads=reads;for(const drawn of [record.mesh,...record.simpler])if(drawn)sceneTextures.reads(drawn,reads,drawn.visible);}
     }
