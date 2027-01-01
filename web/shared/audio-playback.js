@@ -269,28 +269,71 @@ function createVoices({ context, master, declaredLevels, sounds, fail }) {
   };
 }
 
-/** Browsers start a page's sound suspended until the player touches it; `onAwake` plays what was published meanwhile. */
-async function wake(context, fail, onAwake) {
-  if (context.state !== "suspended") return context.state === "running";
-  try {
-    await context.resume();
-    onAwake();
-    return context.state === "running";
-  } catch (error) {
-    fail(`AudioContext resume failed: ${audioError(error)}`);
-    return false;
-  }
-}
+/**
+ * Sound runs while the page is seen and stands still while it is hidden.
+ *
+ * A browser takes sound away in its own ways. It starts suspended until the player touches the page; Safari calls it
+ * "interrupted" when the page goes to the background or the phone rings, and does not always give it back by itself; and a
+ * suspend that is still under way when the page is seen again ends suspended. So what is wanted is kept here, and every
+ * change, touch and return is measured against it, whatever the state is called.
+ */
+const STANDS_STILL_MS = 400;
+function createSoundClock(context, fail) {
+  let wanted = true, changing = null, watch = null;
+  const closed = () => context.state === "closed", running = () => context.state === "running";
 
-/** A hidden page is silent. */
-function followVisibility(context, visible, fail) {
-  if (visible) {
-    if (context.state === "suspended") context.resume().catch((error) => fail(`AudioContext resume failed: ${audioError(error)}`));
-  } else if (context.state === "running") {
-    context.suspend?.().catch((error) => fail(`AudioContext suspend failed: ${audioError(error)}`));
+  async function change(name) {
+    try { await context[name]?.(); } catch (error) {
+      if (!closed()) fail(`AudioContext ${name} failed: ${audioError(error)}`);
+    }
   }
+  /** One change at a time; when it is done, what is wanted by then is looked at again. */
+  function settle() {
+    if (closed() || changing || wanted === running()) return;
+    const name = wanted ? "resume" : "suspend", asked = wanted;
+    const own = changing = change(name).then(() => {
+      if (changing !== own) return;
+      changing = null;
+      if (wanted !== asked) settle();
+    });
+  }
+  /** Safari can come back "running" with its clock standing still: nothing is heard. Stopped and started, it goes on. */
+  function looksAlive() {
+    clearTimeout(watch);
+    const from = context.currentTime;
+    if (!Number.isFinite(from)) return;
+    watch = setTimeout(async () => {
+      if (!wanted || !running() || context.currentTime !== from) return;
+      await change("suspend");
+      if (wanted) await change("resume");
+    }, STANDS_STILL_MS);
+  }
+  // The browser gave it back, or let go of it, on its own.
+  context.addEventListener?.("statechange", () => {
+    if (!changing && !(wanted && context.state === "interrupted")) settle();
+  });
+  return {
+    /** From a player's touch, which is the one moment every browser lets sound start. */
+    async touch() {
+      if (closed()) return false;
+      if (running()) return true;
+      if (!wanted) return false;
+      // A resume asked for without a touch may never be answered: this one does not wait for it.
+      changing = null;
+      await change("resume");
+      return running();
+    },
+    follow(visible) {
+      wanted = visible;
+      if (!visible) clearTimeout(watch);
+      // What was asked before and never answered does not hold up what is wanted now.
+      else if (!running()) changing = null;
+      settle();
+      if (visible) looksAlive();
+    },
+    dispose() { clearTimeout(watch); },
+  };
 }
-
 /**
  * Decode and play the audio decisions published by the engine.
  *
@@ -343,6 +386,7 @@ export async function createAudioPlayback({
   const decode = soundDecoder({ context, loadAssetBytes, projectRoot, fetchImpl });
   const sounds = createSoundStore({ declared, grouped, after, projectRoot, urgent, decode, usable, fail });
   const voices = createVoices({ context, master, declaredLevels, sounds, fail });
+  const clock = createSoundClock(context, fail);
   let lastWorld = null;
   function sync(world = {}) {
     lastWorld = world;
@@ -362,14 +406,21 @@ export async function createAudioPlayback({
     soundStatus: sounds.status,
     busy: sounds.busy,
     sync,
-    unlock: () => wake(context, fail, () => { if (lastWorld) sync(lastWorld); }),
-    setVisibility(visible) { if (usable()) followVisibility(context, visible, fail); },
+    // What was published while nothing could be heard is played once it can.
+    async unlock() {
+      if (context.state === "running") return true;
+      const awake = await clock.touch();
+      if (awake && lastWorld) sync(lastWorld);
+      return awake;
+    },
+    setVisibility(visible) { if (usable()) clock.follow(visible); },
     reset() {
       voices.stop();
       voices.forget();
       lastWorld = null;
     },
     dispose() {
+      clock.dispose();
       voices.stop();
       master.disconnect?.();
       context.close?.();

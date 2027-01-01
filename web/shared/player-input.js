@@ -82,7 +82,9 @@ export function routeBrowserKey(input,event,down) {
 export function routeBrowserPointer(event,kind,handlers) {
   const button=event.button??0;
   if((kind==='down'||kind==='up')&&button!==0&&button!==1&&button!==2)return;
-  if(kind==='down'){handlers.capture(event.pointerId);handlers.unlock();}
+  if(kind==='down')handlers.capture(event.pointerId);
+  // Safari lets sound start when a finger lifts, not when it lands.
+  if(kind==='down'||kind==='up')handlers.unlock();
   if((kind==='down'||kind==='up')&&button===2) {
     event.preventDefault?.();handlers.secondary(event,kind==='down');return;
   }

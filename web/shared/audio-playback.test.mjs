@@ -261,3 +261,89 @@ test("a browser that knows nothing of silent mode, or refuses, plays as before",
   heardInSilentMode(undefined);
   heardInSilentMode({ set type(_value) { throw new TypeError("no such type"); } });
 });
+
+/** A browser's sound clock: changes take a moment, and it can be taken away from outside. */
+function clockContext(state = "running") {
+  const context = fakeContext(), listeners = [], waiting = [];
+  context.state = state;
+  context.currentTime = 1;
+  context.calls = [];
+  context.addEventListener = (_name, listener) => listeners.push(listener);
+  context.become = (next) => { context.state = next; for (const listener of listeners) listener(); };
+  for (const [name, next] of [["resume", "running"], ["suspend", "suspended"]]) {
+    context[name] = () => { context.calls.push(name); return new Promise((done) => waiting.push(() => { context.become(next); done(); })); };
+  }
+  context.answer = async () => { while (waiting.length) { waiting.shift()(); await settle(); } };
+  return context;
+}
+async function heard(context) {
+  const state = await createAudioPlayback({
+    assetManifest: { assets: [{ id: "a", kind: "audio", source: "a.wav", encoding: wav }] },
+    audioContextFactory: () => context, loadAssetBytes: async () => new Uint8Array(4),
+  });
+  await state.settled;
+  return state;
+}
+
+test("sound comes back with the page", async (t) => {
+  await t.test("after a suspend that was done", async () => {
+    const context = clockContext(), state = await heard(context);
+    state.setVisibility(false); await context.answer();
+    assert.equal(context.state, "suspended");
+    state.setVisibility(true); await context.answer();
+    assert.equal(context.state, "running");
+    state.dispose();
+  });
+  await t.test("when the page is back before the suspend was done", async () => {
+    const context = clockContext(), state = await heard(context);
+    state.setVisibility(false); state.setVisibility(true); await context.answer();
+    assert.equal(context.state, "running");
+    state.dispose();
+  });
+  await t.test("when it is hidden again before the resume was done", async () => {
+    const context = clockContext("suspended"), state = await heard(context);
+    state.setVisibility(true); state.setVisibility(false); await context.answer();
+    assert.equal(context.state, "suspended");
+    state.dispose();
+  });
+  await t.test("when Safari interrupted it meanwhile", async () => {
+    const context = clockContext(), state = await heard(context);
+    state.setVisibility(false); context.become("interrupted");
+    state.setVisibility(true); await context.answer();
+    assert.equal(context.state, "running");
+    state.dispose();
+  });
+  await t.test("with the next touch when Safari does not answer before one", async () => {
+    const context = clockContext(), state = await heard(context);
+    context.become("interrupted");
+    context.resume = () => new Promise(() => {});
+    state.setVisibility(true); await settle();
+    assert.equal(context.state, "interrupted");
+    context.resume = async () => context.become("running");
+    assert.equal(await state.unlock(), true);
+    state.dispose();
+  });
+  await t.test("when the phone call is over", async () => {
+    const context = clockContext(), state = await heard(context);
+    context.become("interrupted"); assert.deepEqual(context.calls, [], "nothing is asked for during the call");
+    context.become("suspended"); await context.answer();
+    assert.equal(context.state, "running");
+    state.dispose();
+  });
+  await t.test("when it says it runs and stands still", async () => {
+    const context = clockContext(), state = await heard(context);
+    state.setVisibility(true);
+    await new Promise((done) => setTimeout(done, 450)); await context.answer(); await context.answer();
+    assert.deepEqual(context.calls.slice(0, 2), ["suspend", "resume"]);
+    assert.equal(context.state, "running");
+    state.dispose();
+  });
+});
+
+test("a touch on a page that is put away starts no sound", async () => {
+  const context = clockContext(), state = await heard(context);
+  state.setVisibility(false); await context.answer();
+  assert.equal(await state.unlock(), false);
+  assert.equal(context.state, "suspended");
+  state.dispose();
+});
