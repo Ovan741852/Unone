@@ -181,7 +181,8 @@ impl Surface {
         let limit = 8192.min(device.limits().max_texture_dimension_2d);
         let size = [width.clamp(1, limit), height.clamp(1, limit)];
         for id in self.raster.arrived(package)? { self.show_again(&id); }
-        if self.waiting.is_none() && self.pictures.settled() && self.page.as_ref().is_some_and(|page| page.is(tree, contents, size)) {
+        let rested = self.letters.rest();
+        if !rested && self.waiting.is_none() && self.pictures.settled() && self.page.as_ref().is_some_and(|page| page.is(tree, contents, size)) {
             return Ok(());
         }
         let start = std::time::Instant::now();

@@ -32,6 +32,10 @@ UnonePlayer *unone_player_start(void *view, uint32_t width, uint32_t height, dou
 UnonePlayer *unone_player_start_installed(void *view, uint32_t width, uint32_t height, double scale,
                                          const char *package_dir, const char *data_dir,
                                          const char *bundle_cache, char **error);
+// Lends the players that start from now on the fonts (ttf, otf) in this folder of the App's, for text whose package names
+// no font and for characters its own fonts lack. They stand before the device's fonts on iOS, whose Chinese font only the
+// system itself can read, and after them elsewhere. NULL: none any more. The files stay where they are while players run.
+void unone_player_lend_fonts(const char *folder);
 // Makes an installed package ready before the player opens it: runs it for a moment without a view, a sound or a save
 // written, sees what its first pictures are drawn with and builds those shader programs, which take a phone seconds the
 // first time. The next unone_player_start_installed of that package takes them over, also while this still runs, and

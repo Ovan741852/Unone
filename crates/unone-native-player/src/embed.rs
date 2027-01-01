@@ -288,6 +288,13 @@ pub extern "C" fn unone_player_start_installed(
     }
 }
 
+/// Every player that starts from now on may use the fonts in this folder of the App's for text whose package names no font,
+/// and for characters its own lack. Null: none any more.
+#[unsafe(no_mangle)]
+pub extern "C" fn unone_player_lend_fonts(folder: *const c_char) {
+    crate::system_fonts::lend(path_arg(folder));
+}
+
 /// Makes an installed package ready before it is opened (crate::prepare). Called on a thread of the app's own; it takes
 /// a second or more. False, with `*error` set, when the game could not be made ready; it opens all the same.
 #[unsafe(no_mangle)]

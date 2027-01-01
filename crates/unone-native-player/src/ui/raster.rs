@@ -7,7 +7,7 @@ mod text;
 use resvg::{tiny_skia, usvg};
 use unone_engine::{UiNode, UiStyle};
 
-pub(super) use letters::{Letter, Standing};
+pub(super) use letters::{Cover, Letter, Painted, Standing};
 use super::{catalog::Catalog, fonts::Fonts, looks::{at_full_strength, bare_words}, text::Widths};
 use crate::{Package, R};
 

@@ -7,7 +7,8 @@ Ownership: Core supplies the reusable resolved UI tree, semantic input and layou
 Since UI contract v2 (2026-09-20), all three projections (Canvas, developer DOM,
 native) support one-image/one-node nine-slice. The fixed 256-node gate is replaced
 by a shared configurable budget. See [authoring, diagnostics and verification](ui-slice-and-budget.md).
-Native CPU-rasterizes each changed leaf into its own GPU atlas tile. The atlas is as
+Native draws words letter by letter from a texture of their own
+([how it is kept](decisions/0069-letters-are-kept-in-one-texture-packed-again-when-full.md)), and CPU-rasterizes each other changed leaf into its own GPU atlas tile. The atlas is as
 large as what is painted into it needs, 1024 to 4096 pixels a side: most pages show pictures and
 letters, which have places of their own, and paint nothing. A larger
 capacity is not a guarantee that thousands of changing panels redraw at 60 FPS.
@@ -65,7 +66,8 @@ Native limits: camera3d is still required by the existing world renderer; audio/
 ## Fonts
 
 Hosts use installed fonts by default; glyph availability and exact metrics can
-differ. Declare licensed project fonts in `player.presentation.json` (exported
+differ. An iPhone's own Chinese font cannot be read by an app: characters that the Japanese and Korean ones lack are missing
+there unless the game brings a font or the embedding app lends one (`unone_player_lend_fonts`). Declare licensed project fonts in `player.presentation.json` (exported
 as `content/presentation.json`):
 
 ```json

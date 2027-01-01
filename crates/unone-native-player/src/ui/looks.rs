@@ -84,6 +84,15 @@ impl Look {
         (Self { node, surface }, strength)
     }
 
+    /// Whether these are the words of `before` in another size.
+    pub(super) fn is_resized(&self, before: &Look) -> bool {
+        let [now, then] = [self, before].map(|look| match &look.node {
+            UiNode::Text { text, style, .. } | UiNode::Button { text, style, .. } => Some((text, style.as_ref()?.font_size)),
+            _ => None,
+        });
+        now.zip(then).is_some_and(|((text, size), (words, was))| text == words && size != was)
+    }
+
     /// Whether it shows the picture `id`.
     pub(super) fn shows(&self, id: &str) -> bool {
         shows(&self.node, id)

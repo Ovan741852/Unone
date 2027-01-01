@@ -1,8 +1,35 @@
-//! The device's own fonts, for text whose package names no font of its own.
-use resvg::usvg::fontdb::Database;
+//! The fonts for text whose package names no font of its own, and for characters its own lack: the device's, and those the
+//! App around the player lends it.
+use std::{path::PathBuf, sync::{Mutex, PoisonError}};
+
+use resvg::usvg::fontdb::{Database, ID};
+
+/// The folder of the App's fonts.
+static LENT: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// Every player that starts from now on may use the fonts in `folder`.
+pub(crate) fn lend(folder: Option<PathBuf>) {
+    *LENT.lock().unwrap_or_else(PoisonError::into_inner) = folder;
+}
+
+/// A missing character takes the first face that has it. iOS keeps its Chinese font in a form nothing but the system reads,
+/// and the others it has are Japanese and Korean and lack many a Chinese character: there the App's come first.
+pub(crate) fn load(fonts: &mut Database) {
+    let lent = LENT.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    if cfg!(target_os = "ios") { load_lent(fonts, &lent); }
+    load_installed(fonts);
+    if !cfg!(target_os = "ios") { load_lent(fonts, &lent); }
+    // Apple's last resort "has" every character, as a box: whole words became boxes for one that is missing.
+    let boxes: Vec<ID> = fonts.faces().filter(|face| face.families.iter().any(|(family, _)| family == ".LastResort")).map(|face| face.id).collect();
+    for face in boxes { fonts.remove_face(face); }
+}
+
+fn load_lent(fonts: &mut Database, folder: &Option<PathBuf>) {
+    if let Some(folder) = folder { fonts.load_fonts_dir(folder); }
+}
 
 #[cfg(not(target_os = "android"))]
-pub(crate) fn load(fonts: &mut Database) {
+fn load_installed(fonts: &mut Database) {
     fonts.load_system_fonts();
 }
 
@@ -10,7 +37,7 @@ pub(crate) fn load(fonts: &mut Database) {
 /// decides the look: Roboto, the Chinese, Japanese or Korean forms of the phone's language, colour emoji, the rest.
 /// Every player of the process shares one reading of the folder.
 #[cfg(target_os = "android")]
-pub(crate) fn load(fonts: &mut Database) {
+fn load_installed(fonts: &mut Database) {
     use resvg::usvg::fontdb::{FaceInfo, Source};
     static FACES: std::sync::OnceLock<Vec<FaceInfo>> = std::sync::OnceLock::new();
     let faces = FACES.get_or_init(|| {

@@ -1,24 +1,24 @@
-//! Leaves that are only words, drawn letter by letter. Each letter is painted once into an atlas and drawn from there
-//! wherever it stands, so a text that is being written, a number that counts and a page that comes again cost a few
-//! numbers. When an atlas is full, a new one gets the letters the next page shows and takes its place once it has all.
-use std::collections::{BTreeMap, HashMap, HashSet};
+//! Leaves that are only words, drawn letter by letter from `cells`. A text that is being written, a number that counts and
+//! a page that comes again then cost a few numbers.
+//!
+//! Words that stand still are painted at their very size, which is the sharpest they can be. While words grow or shrink,
+//! every frame would ask for letters of a size nobody sees again: they take the nearest of a few sizes, stretched by the
+//! GPU, and are painted at their own once they keep it.
+use std::collections::{BTreeMap, HashSet};
 
-use super::{looks::{Look, Tiled, bare_words}, quads::{Instance, Sheet, Sheets}, raster::{LeafBox, Letter, Rasterizer, Standing}, shelves::Shelves};
-use crate::{R, beside::Allowance, staging::{Piece, fill}};
+use super::{cells::{Cell, Cells}, looks::{Look, Tiled, bare_words}, quads::{Instance, Sheet, Sheets}, raster::{LeafBox, Letter, Painted, Rasterizer, Standing}};
+use crate::{R, beside::Allowance};
 
-const SIDE: u32 = 2048;
+type Gpu<'a> = (&'a wgpu::Device, &'a wgpu::Queue);
 
-/// Where a letter is in the atlas, and its first pixel as seen from where it stands.
-#[derive(Clone, Copy)]
-struct Cell {
-    at: [u32; 2],
-    size: [u32; 2],
-    corner: [i32; 2],
-}
+/// Words that kept their size for so many frames stand still. A game that moves them every other frame is no rest.
+const STILL: u32 = 8;
 
 struct Placed {
-    cell: Cell,
-    at: [i32; 2],
+    /// The number of its cell.
+    cell: usize,
+    at: [f32; 2],
+    stretch: f32,
     colour: [f32; 4],
     shadow: bool,
 }
@@ -29,71 +29,70 @@ struct Written {
     words: Words,
     /// Where the leaf's corner lay in its window.
     inset: [f64; 2],
+    /// Laid out while they changed their size, so many frames ago.
+    rough: Option<u32>,
+}
+
+impl Written {
+    fn rested(&self) -> bool {
+        self.rough.is_some_and(|frames| frames >= STILL)
+    }
+
+    /// The numbers of its letters' cells.
+    fn cells(&self) -> impl Iterator<Item = usize> {
+        let placed = if let Words::Placed(placed) = &self.words { placed.as_slice() } else { &[] };
+        placed.iter().map(|letter| letter.cell)
+    }
 }
 
 enum Words {
-    /// Some of their letters are not in the atlas yet.
+    /// Some of their letters are not on the GPU yet.
     Laid(Vec<Standing>),
     Placed(Vec<Placed>),
     /// Some of them are more than letters: the leaf needs a tile.
     Tile,
 }
 
-/// What the atlas lacks of the page.
-struct Lacks {
-    /// Words or letters for which this frame had no time.
-    time: bool,
-    /// Letters that found no room.
-    room: bool,
-}
-
-struct Atlas {
-    sheet: Sheet,
-    shelves: Shelves,
-    /// None for a letter without room: its words are left to a tile.
-    cells: HashMap<Letter, Option<Cell>>,
-    /// By the slot of their leaf.
-    written: BTreeMap<String, Written>,
-}
-
 #[derive(Default)]
 pub(super) struct Letters {
-    /// What the page is drawn from; made when there are words.
-    shown: Option<Atlas>,
-    /// While it is filled the page before stays, and that one still needs its letters.
-    next: Option<Atlas>,
+    /// Made when there are words.
+    cells: Option<Cells>,
+    /// What the page on the screen is drawn from when the letters of the next one are in a newer texture.
+    before: Option<Sheet>,
+    /// By the slot of their leaf.
+    written: BTreeMap<String, Written>,
 }
 
 /// The letters of each leaf with its place in the tree, and the leaves that need a tile.
 pub(super) type Laid<'a> = (Vec<(usize, Vec<Instance>)>, Vec<Tiled<'a>>);
 
 impl Letters {
+    /// Counts a frame. True when words that changed their size have kept it since, and want to be painted at it.
+    pub(super) fn rest(&mut self) -> bool {
+        for written in self.written.values_mut() {
+            if let Some(frames) = &mut written.rough { *frames += 1; }
+        }
+        self.written.values().any(Written::rested)
+    }
+
     /// Draws the words among `leaves` as letters. None when the frame's allowance did not reach for all of them: the
     /// next frame goes on from there.
-    pub(super) fn lay<'a>(&mut self, gpu: (&wgpu::Device, &wgpu::Queue), sheets: &Sheets, raster: &Rasterizer, leaves: Vec<Tiled<'a>>, surface: [u32; 2], allowance: &mut Allowance, uploaded: &mut u64) -> R<Option<Laid<'a>>> {
+    pub(super) fn lay<'a>(&mut self, gpu: Gpu, sheets: &Sheets, raster: &Rasterizer, leaves: Vec<Tiled<'a>>, surface: [u32; 2], allowance: &mut Allowance, uploaded: &mut u64) -> R<Option<Laid<'a>>> {
         let (words, mut others): (Vec<_>, Vec<_>) = leaves.into_iter().partition(|item| bare_words(item.leaf.node));
         if words.is_empty() {
+            self.before = None;
             return Ok(Some((Vec::new(), others)));
         }
-        if self.next.is_none() {
-            let shown = self.shown.get_or_insert_with(|| Atlas::new(gpu.0, sheets));
-            let lacks = shown.write(gpu, raster, &words, surface, allowance, uploaded)?;
-            if lacks.room {
-                self.next = Some(Atlas::new(gpu.0, sheets));
-            } else if lacks.time {
-                return Ok(None);
-            }
+        let laid = self.write(raster, &words, surface, allowance)?;
+        let painted = self.paint(gpu, sheets, raster, allowance, uploaded);
+        if !(laid && painted) {
+            return Ok(None);
         }
-        if let Some(next) = &mut self.next {
-            if next.write(gpu, raster, &words, surface, allowance, uploaded)?.time {
-                return Ok(None);
-            }
-            self.shown = self.next.take();
-        }
-        let atlas = self.shown.as_ref().expect("made above");
+        self.place();
+        self.before = None;
         let mut laid = Vec::with_capacity(words.len());
         for item in words {
-            match atlas.instances(&item, surface) {
+            match self.instances(&item, surface) {
                 Some(letters) => laid.push((item.leaf.index, letters)),
                 None => others.push(item),
             }
@@ -103,74 +102,71 @@ impl Letters {
     }
 
     pub(super) fn textures(&self) -> impl Iterator<Item = &wgpu::Texture> + Clone {
-        self.shown.iter().chain(&self.next).map(|atlas| &atlas.sheet.texture)
+        self.before.iter().chain(self.cells.as_ref().map(Cells::sheet)).map(|sheet| &sheet.texture)
     }
 
+    /// What the page on the screen is drawn from.
     pub(super) fn sheet(&self) -> Option<&Sheet> {
-        self.shown.as_ref().map(|atlas| &atlas.sheet)
-    }
-}
-
-impl Atlas {
-    fn new(device: &wgpu::Device, sheets: &Sheets) -> Self {
-        let side = SIDE.min(device.limits().max_texture_dimension_2d);
-        Self { sheet: sheets.sheet(device, wgpu::TextureFormat::R8Unorm, [side, side]), shelves: Shelves::new(side), cells: HashMap::new(), written: BTreeMap::new() }
+        self.before.as_ref().or_else(|| self.cells.as_ref().map(Cells::sheet))
     }
 
-    /// Lays out the words that look different from before, paints the letters the atlas lacks, and forgets the words of
-    /// other leaves.
-    fn write(&mut self, gpu: (&wgpu::Device, &wgpu::Queue), raster: &Rasterizer, words: &[Tiled], surface: [u32; 2], allowance: &mut Allowance, uploaded: &mut u64) -> R<Lacks> {
+    /// Lays out the words that look different from before, and forgets those of other leaves. False when some are left to
+    /// a later frame.
+    fn write(&mut self, raster: &Rasterizer, words: &[Tiled], surface: [u32; 2], allowance: &mut Allowance) -> R<bool> {
         let mut before = std::mem::take(&mut self.written);
-        let mut stale = Vec::new();
+        let (mut stale, mut gone) = (Vec::new(), Vec::new());
         for item in words {
-            match before.remove(&item.leaf.slot).filter(|written| written.look == item.look) {
-                Some(written) => { self.written.insert(item.leaf.slot.clone(), written); }
-                None => stale.push(item),
+            let was = before.remove(&item.leaf.slot);
+            if let Some(written) = was.as_ref() && written.look == item.look && !written.rested() {
+                self.written.extend(was.map(|written| (item.leaf.slot.clone(), written)));
+                continue;
             }
+            let size = if was.as_ref().is_some_and(|written| item.look.is_resized(&written.look)) { Painted::Near } else { Painted::Own };
+            gone.extend(was);
+            stale.push((item, size));
         }
-        let standing = allowance.share(&stale, |item| raster.letters(&item.leaf, surface));
+        if let Some(cells) = &mut self.cells { cells.leave(gone.iter().chain(before.values()).flat_map(Written::cells)); }
+        let standing = allowance.share(&stale, |(item, size)| raster.letters(&item.leaf, surface, *size));
         let whole = standing.iter().all(Option::is_some);
-        for (item, standing) in stale.into_iter().zip(standing) {
+        for ((item, size), standing) in stale.into_iter().zip(standing) {
             let Some(standing) = standing else { continue };
             let words = standing?.map_or(Words::Tile, Words::Laid);
-            self.written.insert(item.leaf.slot.clone(), Written { look: item.look.clone(), words, inset: item.leaf.inset() });
+            let rough = (size == Painted::Near).then_some(0);
+            self.written.insert(item.leaf.slot.clone(), Written { look: item.look.clone(), words, inset: item.leaf.inset(), rough });
         }
-        let mut lacks = self.paint(gpu, raster, allowance, uploaded);
-        lacks.time |= !whole;
-        if !lacks.time { self.place(); }
-        Ok(lacks)
+        Ok(whole)
     }
 
-    /// Paints the letters the atlas lacks.
-    fn paint(&mut self, gpu: (&wgpu::Device, &wgpu::Queue), raster: &Rasterizer, allowance: &mut Allowance, uploaded: &mut u64) -> Lacks {
+    /// Paints the letters that are not on the GPU. False when some are left to a later frame.
+    fn paint(&mut self, gpu: Gpu, sheets: &Sheets, raster: &Rasterizer, allowance: &mut Allowance, uploaded: &mut u64) -> bool {
+        let Self { cells, written, before } = self;
+        let cells = cells.get_or_insert_with(|| Cells::new(gpu.0, sheets));
         let mut seen = HashSet::new();
-        let laid = self.written.values().filter_map(|written| if let Words::Laid(standing) = &written.words { Some(standing) } else { None });
-        let missing: Vec<Letter> = laid.flatten().map(|one| &one.letter).filter(|letter| !self.cells.contains_key(letter) && seen.insert(*letter)).cloned().collect();
+        let laid = written.values().filter_map(|written| if let Words::Laid(standing) = &written.words { Some(standing) } else { None });
+        let missing: Vec<Letter> = laid.clone().flatten().map(|one| &one.letter).filter(|letter| !cells.knows(letter) && seen.insert(*letter)).cloned().collect();
+        if missing.is_empty() { return true; }
         let covers = allowance.share(&missing, |letter| raster.paint_letter(letter));
-        let mut lacks = Lacks { time: covers.iter().any(Option::is_none), room: false };
-        let mut painted = Vec::new();
-        for (letter, cover) in missing.into_iter().zip(&covers) {
-            let Some(Some(cover)) = cover else { continue };
-            let Some(at) = self.shelves.take(cover.size) else {
-                lacks.room = true;
-                self.cells.insert(letter, None);
-                continue;
-            };
-            if !cover.pixels.is_empty() {
-                painted.push(Piece { level: 0, origin: at, size: cover.size, row_bytes: cover.size[0], rows: cover.size[1], data: &cover.pixels });
-            }
-            *uploaded += cover.pixels.len() as u64;
-            self.cells.insert(letter, Some(Cell { at, size: cover.size, corner: cover.corner }));
-        }
-        allowance.spend(|| fill(gpu.0, gpu.1, &self.sheet.texture, &painted));
-        lacks
+        let whole = covers.iter().all(Option::is_some);
+        // A letter whose font cannot be read covers nothing.
+        let painted: Vec<_> = missing.into_iter().zip(covers).filter_map(|(letter, cover)| Some((letter, cover?.unwrap_or_default()))).collect();
+        *uploaded += painted.iter().map(|(_, cover)| cover.pixels.len() as u64).sum::<u64>();
+        let shown: HashSet<usize> = laid.flatten().filter_map(|one| cells.number(&one.letter)).chain(written.values().flat_map(Written::cells)).collect();
+        let Some(packed) = allowance.spend(|| cells.add(gpu, sheets, painted, || shown)) else { return whole };
+        before.get_or_insert(packed.before);
+        // Words that lost a letter are laid out again.
+        written.retain(|_, written| {
+            let Words::Placed(placed) = &mut written.words else { return true };
+            placed.iter_mut().all(|letter| packed.numbers[letter.cell].map(|number| letter.cell = number).is_some())
+        });
+        whole
     }
 
-    /// Words with all their letters in the atlas need no look at them again.
+    /// Words with all their letters on the GPU need no look at them again.
     fn place(&mut self) {
+        let Some(cells) = &self.cells else { return };
         for written in self.written.values_mut() {
             if let Words::Laid(standing) = &written.words {
-                let placed = |one: &Standing| Some(Placed { cell: (*self.cells.get(&one.letter)?)?, at: one.at, colour: one.colour, shadow: one.shadow });
+                let placed = |one: &Standing| Some(Placed { cell: cells.number(&one.letter)?, at: one.at, stretch: one.stretch, colour: one.colour, shadow: one.shadow });
                 written.words = standing.iter().map(placed).collect::<Option<_>>().map_or(Words::Tile, Words::Placed);
             }
         }
@@ -179,22 +175,28 @@ impl Atlas {
     /// The letters of a leaf where it is now, cut at its content box. None when it needs a tile.
     fn instances(&self, item: &Tiled, surface: [u32; 2]) -> Option<Vec<Instance>> {
         let Written { words: Words::Placed(letters), inset, .. } = self.written.get(&item.leaf.slot)? else { return None };
+        let cells = self.cells.as_ref()?;
         // A moved leaf stays on whole pixels, so words stay sharp.
         let [x, y] = item.leaf.pixel(*inset);
         let moved = [x + inset[0] - item.leaf.corner[0], y + inset[1] - item.leaf.corner[1]];
         let [left, top, width, height] = LeafBox::new(item.leaf.index, item.leaf.node, surface[0], surface[1]).content;
         let cut = [left + moved[0], top + moved[1], width, height];
-        let side = f64::from(self.shelves.side());
+        let side = f64::from(cells.side());
         let one = |letter: &Placed| {
-            let Cell { at, size, corner } = letter.cell;
+            let Cell { at, size, corner, .. } = cells.cell(letter.cell);
+            if size[0] == 0 { return None; }
             let [w, h] = size.map(f64::from);
             let [u, v] = at.map(f64::from);
-            let dest = [x + f64::from(letter.at[0] + corner[0]), y + f64::from(letter.at[1] + corner[1]), w, h];
+            let stretch = f64::from(letter.stretch);
+            let [first, top] = [0, 1].map(|axis| f64::from(letter.at[axis]) + f64::from(corner[axis]) * stretch);
+            // Half a pixel more on every side: a stretched letter's edge fades out there.
+            let dest = [x + first - stretch / 2., y + top - stretch / 2., (w + 1.) * stretch, (h + 1.) * stretch];
+            let [left, above, right, below] = [u - 0.5, v - 0.5, u + w + 0.5, v + h + 0.5].map(|at| at / side);
             // A shadow shows through letters that are half gone, so it goes sooner.
             let strength = if letter.shadow { item.strength * item.strength } else { item.strength };
-            Instance::letter(surface, dest, [u / side, v / side, (u + w) / side, (v + h) / side], cut, letter.colour, strength)
+            Some(Instance::letter(surface, dest, [left, above, right, below], cut, letter.colour, strength))
         };
-        Some(letters.iter().filter(|letter| letter.cell.size[0] > 0).map(one).collect())
+        Some(letters.iter().filter_map(one).collect())
     }
 }
 
@@ -267,6 +269,39 @@ pub(super) mod tests {
             assert_eq!(draw(&mut patient, &first), before, "nothing to stay: the first page is there at once");
             let shown = (0..100).map(|_| draw(&mut patient, &second)).find(|shown| *shown != before);
             assert_eq!(shown, Some(after), "whole");
+        });
+    }
+
+    #[test]
+    #[ignore = "requires a native GPU and installed fonts; run explicitly on a verified host"]
+    fn gpu_words_that_grow_and_shrink_are_painted_in_a_few_sizes_and_at_their_own_once_they_rest() {
+        on_gpu(|surface, draw| {
+            let at = |size: f64| page(&json!({"font_size": size}), &[("MWQ 中", 5.), ("still", 31.)]);
+            let (mut moving, size) = (surface(), |step: u32| 30. + 3. * f64::from(step).sin());
+            for step in 0..200 { draw(&mut moving, &at(size(step))); }
+            let letters = |surface: &Surface| surface.picture_memory()["letters"].clone();
+            let held = letters(&moving);
+            let uploaded: u64 = (200..260).map(|step| { draw(&mut moving, &at(size(step))); moving.upload_bytes() }).sum();
+            assert_eq!(letters(&moving), held, "one texture of the least size");
+            assert!(uploaded < 60 * 20 * 100, "the letters' rectangles and no letter: {uploaded}");
+            let (rough, whole) = (draw(&mut moving, &at(31.3)), draw(&mut surface(), &at(31.3)));
+            let light = |pixels: &[u8]| pixels.chunks_exact(4).map(|pixel| (f64::from(pixel[0]) / 255.).powf(2.2)).sum::<f64>();
+            assert!((light(&rough) / light(&whole) - 1.).abs() < 0.03, "as large and as strong: {} {}", light(&rough), light(&whole));
+            assert!((0..super::STILL).any(|_| draw(&mut moving, &at(31.3)) == whole), "sharp once it rests");
+        });
+    }
+
+    #[test]
+    #[ignore = "requires a native GPU and installed fonts; run explicitly on a verified host"]
+    fn gpu_a_full_texture_carries_over_what_the_page_shows() {
+        on_gpu(|surface, draw| {
+            let mut kept = surface();
+            let at = |step: u32| page(&json!({"font_size": 50}), &[("KEPT", 1.), (&char::from_u32(0x4e00 + step).unwrap().to_string(), 40.)]);
+            for step in 0..600 {
+                draw(&mut kept, &at(step));
+                assert!(step == 0 || kept.upload_bytes() < 40_000, "step {step} painted one letter: {}", kept.upload_bytes());
+                if step % 100 == 99 { assert_eq!(draw(&mut kept, &at(step)), draw(&mut surface(), &at(step)), "step {step}"); }
+            }
         });
     }
 
