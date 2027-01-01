@@ -10,6 +10,7 @@ mod clock;
 mod declared;
 mod effects2d;
 mod flat_particles;
+mod gauge;
 mod gpu;
 mod material_samplers;
 mod meshes;
@@ -212,7 +213,7 @@ impl Renderer {
         let frames = self.clock.times(self.gpu.device());
         let range @ [least, most] = self.scale_range();
         if least < most && !self.is_2d {
-            frames.iter().filter_map(|frame| frame.get("frame")).for_each(|ms| self.pace.took(*ms, range));
+            frames.iter().filter_map(|frame| Some((frame.get("frame")?, frame.get(clock::GAUGE).copied()))).for_each(|(ms, gauge)| self.pace.took(*ms, gauge, range));
         }
         if self.timed.is_some() {
             self.gpu_times.extend(frames);
@@ -234,8 +235,12 @@ impl Renderer {
         self.gpu.size()
     }
 
+    /// How fast the GPU ran lately, of the fastest it can; None while nobody measures it.
+    pub(crate) fn gpu_speed(&self) -> Option<f64> {
+        self.pace.speed()
+    }
+
     /// The share of the surface's width the world is drawn at now.
-    #[cfg(any(embedded, test))]
     pub(crate) fn world_share(&self) -> f64 {
         f64::from(self.gpu.scene_size()[0]) / f64::from(self.gpu.size()[0])
     }

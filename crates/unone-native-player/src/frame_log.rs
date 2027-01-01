@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use crate::{R, thread_time::thread_time};
 
-const COLUMNS: &str = "frame\tat_ms\tinterval_ms\twork_ms\twaited_ms\trules_ms\ttick_wait_ms\tpictures_ms\tsound_ms\tdraw_ms\tworked_ms\trules_worked_ms\tgpu_ms\theap_bytes\tgpu_bytes\tdraws\tbeside\tmark\tphases";
+const COLUMNS: &str = "frame\tat_ms\tinterval_ms\twork_ms\twaited_ms\trules_ms\ttick_wait_ms\tpictures_ms\tsound_ms\tdraw_ms\tworked_ms\trules_worked_ms\tgpu_ms\theap_bytes\tgpu_bytes\tdraws\tworld\tgpu_speed\tbeside\tmark\tphases";
 /// The observation whose value goes to the column `mark` when it changed: a game says there which round it is in.
 pub(crate) const MARK: &str = "frame_mark";
 /// A frame that worked this long tells its phases too.
@@ -35,6 +35,9 @@ pub(crate) struct Frame {
     pub(crate) gpu_ms: Option<f64>,
     pub(crate) heap: usize,
     pub(crate) draws: u64,
+    /// The share of the width a 3D world is drawn at, and how fast the GPU ran lately, of the fastest it can.
+    pub(crate) world: f64,
+    pub(crate) gpu_speed: Option<f64>,
     pub(crate) beside: bool,
 }
 
@@ -68,10 +71,10 @@ impl FrameLog {
         if !programs.is_empty() {
             told_phases.push(format!("built:{}", programs.join(",")));
         }
-        writeln!(self.file, "{}\t{:.2}\t{:.3}\t{work:.3}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{told}\t{}",
+        writeln!(self.file, "{}\t{:.2}\t{:.3}\t{work:.3}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.4}\t{}\t{}\t{told}\t{}",
             f.frame, ms(self.begun.elapsed()), ms(f.interval), ms(f.waited), ms(f.rules), ms(f.tick_wait), ms(f.pictures), ms(f.sound), ms(f.draw),
             told_ms(worked.map(ms)), told_ms(f.rules_worked.map(ms)), told_ms(f.gpu_ms), f.heap, gpu_bytes().map_or(String::new(), |bytes| bytes.to_string()),
-            f.draws, u8::from(f.beside), told_phases.join(" ")).map_err(|error| format!("FRAME_LOG_FAILED: {error}"))?;
+            f.draws, f.world, told_ms(f.gpu_speed), u8::from(f.beside), told_phases.join(" ")).map_err(|error| format!("FRAME_LOG_FAILED: {error}"))?;
         if let Some(mark) = mark {
             self.mark = mark;
         }

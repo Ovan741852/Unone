@@ -75,7 +75,7 @@ impl App {
         let snapshot = self.game.snapshot();
         let (frame, mark) = (Frame { frame: snapshot.frame, heap: self.game.heap(), rules_worked: self.game.rules_worked(), gpu_ms: self.telemetry.gpu_ms(), ..frame }, snapshot.observations.get(frame_log::MARK));
         match self.display.as_ref().map(|display| &display.renderer) {
-            Some(renderer) => log.write(&Frame { draws: renderer.counts().draws, ..frame }, mark, renderer.cpu_phases(), renderer.waited_for()),
+            Some(renderer) => log.write(&Frame { draws: renderer.counts().draws, world: renderer.world_share(), gpu_speed: renderer.gpu_speed(), ..frame }, mark, renderer.cpu_phases(), renderer.waited_for()),
             None => log.write(&frame, mark, std::iter::empty(), &[]),
         }
     }

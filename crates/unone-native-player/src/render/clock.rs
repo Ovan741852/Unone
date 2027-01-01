@@ -1,9 +1,13 @@
 //! How long the GPU spends on each pass of a frame, for reports (`--gpu-times`).
+use super::gauge::Gauge;
 use std::{cell::RefCell, collections::BTreeMap, sync::{Arc, atomic::{AtomicU8, Ordering}}};
 
-/// Passes timed in one frame; later ones go untimed.
-const PASSES: u32 = 32;
-const BYTES: u64 = PASSES as u64 * 2 * 8;
+/// Passes timed in one frame, and the gauge after them; later ones go untimed.
+const PASSES: u32 = 31;
+const QUERIES: u32 = (PASSES + 1) * 2;
+const BYTES: u64 = QUERIES as u64 * 8;
+/// The name the gauge's time goes by.
+pub(super) const GAUGE: &str = "gauge";
 /// Frames whose times are still on their way; with so many under way a frame goes untimed.
 const UNDER_WAY: usize = 6;
 const PENDING: u8 = 0;
@@ -19,6 +23,7 @@ pub(super) struct GpuClock {
 struct Timer {
     queries: wgpu::QuerySet,
     resolved: wgpu::Buffer,
+    gauge: Option<Gauge>,
     /// Nanoseconds of one tick.
     period: f64,
     /// This frame's passes, in the order they began; None when it is not timed.
@@ -30,6 +35,7 @@ struct Timer {
 struct Frame {
     buffer: wgpu::Buffer,
     passes: Vec<&'static str>,
+    gauged: bool,
     state: Arc<AtomicU8>,
 }
 
@@ -42,7 +48,8 @@ impl GpuClock {
             return;
         }
         self.timer = device.features().contains(Self::FEATURE).then(|| Timer {
-            queries: device.create_query_set(&wgpu::QuerySetDescriptor { label: Some("pass times"), ty: wgpu::QueryType::Timestamp, count: PASSES * 2 }),
+            queries: device.create_query_set(&wgpu::QuerySetDescriptor { label: Some("pass times"), ty: wgpu::QueryType::Timestamp, count: QUERIES }),
+            gauge: Gauge::new(device),
             resolved: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("pass times"), size: BYTES, usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC, mapped_at_creation: false }),
             period: f64::from(queue.get_timestamp_period()),
@@ -83,16 +90,18 @@ impl GpuClock {
         let buffer = timer.idle.pop().unwrap_or_else(|| device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("pass times read"), size: BYTES, usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false }));
         let mut encoder = device.create_command_encoder(&Default::default());
-        encoder.resolve_query_set(&timer.queries, 0..passes.len() as u32 * 2, &timer.resolved, 0);
+        let end = passes.len() as u32 * 2;
+        let gauged = timer.gauge.as_ref().is_some_and(|gauge| gauge.run(&mut encoder, &timer.queries, end));
+        encoder.resolve_query_set(&timer.queries, 0..end + if gauged { 2 } else { 0 }, &timer.resolved, 0);
         encoder.copy_buffer_to_buffer(&timer.resolved, 0, &buffer, 0, BYTES);
         queue.submit([encoder.finish()]);
         let state = Arc::new(AtomicU8::new(PENDING));
         let told = state.clone();
         buffer.slice(..).map_async(wgpu::MapMode::Read, move |result| told.store(if result.is_ok() { READY } else { FAILED }, Ordering::Release));
-        timer.under_way.push(Frame { buffer, passes, state });
+        timer.under_way.push(Frame { buffer, passes, gauged, state });
     }
 
-    /// The times of the frames that have come back since the last call, in milliseconds, "frame" from the first pass's start to the last one's end.
+    /// The times of the frames that have come back since the last call, in milliseconds, "frame" from the first pass's start to the last one's end and `GAUGE` after it.
     pub(super) fn times(&mut self, device: &wgpu::Device) -> Vec<BTreeMap<&'static str, f64>> {
         let Some(timer) = &mut self.timer else { return Vec::new() };
         let _ = device.poll(wgpu::PollType::Poll);
@@ -104,7 +113,12 @@ impl GpuClock {
             }
             if let Ok(bytes) = frame.buffer.slice(..).get_mapped_range() {
                 let ticks: Vec<u64> = bytes.chunks_exact(8).map(|tick| u64::from_le_bytes(tick.try_into().expect("eight bytes"))).collect();
-                frames.extend(spans(&frame.passes, &ticks, timer.period));
+                let (passes, gauge) = ticks.split_at(frame.passes.len() * 2);
+                let mut times = spans(&frame.passes, passes, timer.period);
+                if let (Some(times), true, [from, to, ..]) = (&mut times, frame.gauged, gauge) && from < to {
+                    times.insert(GAUGE, (to - from) as f64 * timer.period / 1e6);
+                }
+                frames.extend(times);
             }
             frame.buffer.unmap();
             timer.idle.push(frame.buffer);

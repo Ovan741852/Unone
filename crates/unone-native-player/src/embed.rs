@@ -497,7 +497,7 @@ pub unsafe extern "C" fn unone_player_recovered_errors(player: *const EmbeddedPl
 
 /// What the game asks of the device, as JSON (free with unone_player_free_string): `gpu_ms` and `gpu_ms_most` a frame since
 /// it was asked last, `draws` of the last frame, `world_share` of the screen's
-/// width a 3D world is drawn at, `script_bytes`, `picture_and_buffer_bytes` and `process_bytes` now. Null
+/// width a 3D world is drawn at, `gpu_speed` of the fastest the GPU can run (with little to do it slows down), `script_bytes`, `picture_and_buffer_bytes` and `process_bytes` now. Null
 /// for what the system does not tell. One frame of four is timed from the first time on. Null while there is no game.
 #[unsafe(no_mangle)]
 pub extern "C" fn unone_player_load(player: *mut EmbeddedPlayer) -> *mut c_char {

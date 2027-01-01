@@ -1,8 +1,9 @@
 //! How large a world is drawn while the GPU cannot keep up: smaller, down to the scene pass's `min_scale`, and larger
 //! again once there is room.
 //!
-//! It acts only when frames are about to be late. A GPU with little to do runs slower to save power, so a long frame
-//! says nothing until it nearly fills its time.
+//! A GPU with little to do runs slower to save power, so a long frame says nothing by itself. It is late when it nearly
+//! fills its time: then the GPU runs as fast as it can. Whether a larger world fits is told by how long the frame would
+//! take at that speed, which the gauge (gauge.rs) knows.
 
 /// The most pixels to a point a 3D world is drawn with, as in the Web player.
 const MOST_WORLD_PIXELS: f64 = 2.;
@@ -35,6 +36,11 @@ pub(super) struct Pace {
     scale: f64,
     total: f64,
     frames: usize,
+    /// What the gauge took after those frames, and at the GPU's full speed.
+    gauges: Vec<f64>,
+    full_speed: Option<f64>,
+    /// How fast it ran at the last look, of its full speed.
+    speed: Option<f64>,
     /// How many times in a row there was room.
     room: u32,
     patience: u32,
@@ -44,7 +50,7 @@ pub(super) struct Pace {
 
 impl Default for Pace {
     fn default() -> Self {
-        Self { scale: 1., total: 0., frames: 0, room: 0, patience: PATIENCE[0], since_grown: u32::MAX }
+        Self { scale: 1., total: 0., frames: 0, gauges: Vec::with_capacity(FRAMES), full_speed: None, speed: None, room: 0, patience: PATIENCE[0], since_grown: u32::MAX }
     }
 }
 
@@ -54,19 +60,36 @@ impl Pace {
         self.scale.clamp(least, most)
     }
 
-    /// The GPU took so long for a frame.
-    pub(super) fn took(&mut self, ms: f64, range: [f64; 2]) {
+    /// How fast the GPU ran lately, of its full speed, where there is a gauge.
+    pub(super) fn speed(&self) -> Option<f64> {
+        self.speed
+    }
+
+    /// The GPU took so long for a frame, and for the gauge after it.
+    pub(super) fn took(&mut self, ms: f64, gauge: Option<f64>, range: [f64; 2]) {
         self.total += ms;
         self.frames += 1;
+        self.gauges.extend(gauge);
         if self.frames == FRAMES {
             let mean = self.total / FRAMES as f64 / FRAME_MS;
             (self.total, self.frames) = (0., 0);
+            self.look_at_gauge(mean > LATE);
             self.look(mean, range);
         }
     }
 
+    /// What is late runs at full speed, also where that is less than it was: a warm phone slows down.
+    fn look_at_gauge(&mut self, late: bool) {
+        self.gauges.sort_by(f64::total_cmp);
+        let now = self.gauges.get(self.gauges.len() / 2).copied();
+        self.gauges.clear();
+        self.full_speed = now.map(|now| if late { now } else { self.full_speed.map_or(now, |full| full.min(now)) }).or(self.full_speed);
+        self.speed = now.zip(self.full_speed).map(|(now, full)| full / now);
+    }
+
     fn look(&mut self, share: f64, range @ [least, most]: [f64; 2]) {
         let now = self.scale(range);
+        let at_full_speed = share * self.speed.unwrap_or(1.);
         self.since_grown = self.since_grown.saturating_add(1);
         let larger = (now + 2. * STEP).min(most);
         if share > LATE && now > least {
@@ -77,7 +100,7 @@ impl Pace {
             let fits = now * (AIM / share).sqrt();
             self.scale = ((fits / STEP).floor() * STEP).min(now - STEP).max(least);
             self.room = 0;
-        } else if larger > now && share * (larger / now).powi(2) < ROOM {
+        } else if larger > now && at_full_speed * (larger / now).powi(2) < ROOM {
             self.room += 1;
             if self.room >= self.patience {
                 (self.scale, self.room, self.since_grown) = (larger, 0, 0);
@@ -109,7 +132,7 @@ mod tests {
         let mut went = vec![pace.scale(range)];
         for _ in 0..seconds * FRAMES {
             let scale = pace.scale(range);
-            pace.took(full * (0.1 + 0.9 * scale * scale), range);
+            pace.took(full * (0.1 + 0.9 * scale * scale), None, range);
             if pace.scale(range) != went[went.len() - 1] {
                 went.push(pace.scale(range));
             }
@@ -142,5 +165,42 @@ mod tests {
             changes += u32::from(pace.scale([0.5, 1.]) > before);
         }
         assert!(changes < 20, "grew {changes} times");
+    }
+
+    /// A phone's GPU for `seconds`: frames that take `full` ms at full size and full speed, and a clock that goes as slow
+    /// as it may while they fit. The scale at the end, and how many frames of those timed were late.
+    fn play_on_a_phone(pace: &mut Pace, clock: &mut f64, full: f64, seconds: usize, gauged: bool) -> (f64, usize) {
+        let (range, mut late) = ([0.625, 1.], 0);
+        for _ in 0..seconds * FRAMES {
+            let scale = pace.scale(range);
+            let ms = full * (0.1 + 0.9 * scale * scale) / *clock;
+            late += usize::from(ms > FRAME_MS);
+            pace.took(ms, gauged.then_some(0.1 / *clock), range);
+            *clock = (*clock * (1. + 0.3 * (ms / FRAME_MS / 0.8 - 1.))).clamp(0.3, 1.);
+        }
+        (pace.scale(range), late)
+    }
+
+    #[test]
+    fn a_gpu_that_slows_down_when_it_may_does_not_keep_the_world_small() {
+        for gauged in [false, true] {
+            let (mut pace, mut clock) = (Pace::default(), 1.);
+            assert_eq!(play_on_a_phone(&mut pace, &mut clock, 25., 20, gauged).0, 0.625, "a fight is too much");
+            let (scale, late) = play_on_a_phone(&mut pace, &mut clock, 9., 30, gauged);
+            assert_eq!(scale, if gauged { 1. } else { 0.625 }, "the light picture after it, {clock}");
+            assert!(late < 4, "{late} late");
+            let (_, late) = play_on_a_phone(&mut pace, &mut clock, 15.5, 60, gauged);
+            assert!(late < 60, "{late} late");
+        }
+    }
+
+    #[test]
+    fn a_warm_phone_is_as_fast_as_it_is_when_it_is_late() {
+        let mut pace = Pace::default();
+        (0..FRAMES).for_each(|_| pace.took(5., Some(0.1), [0.5, 1.]));
+        (0..FRAMES).for_each(|_| pace.took(10., Some(0.2), [0.5, 1.]));
+        assert_eq!(pace.speed(), Some(0.5), "it takes its time");
+        (0..FRAMES).for_each(|_| pace.took(18., Some(0.2), [0.5, 1.]));
+        assert_eq!(pace.speed(), Some(1.), "that is all it has");
     }
 }

@@ -1,6 +1,7 @@
 // How large a world is drawn while the GPU cannot keep up: smaller, down to the scene pass's `min_scale`, and larger
-// again once there is room. The rule is the native player's (crates/unone-native-player/src/render/pace.rs); there a
-// frame in four is timed, here every one.
+// again once there is room. The rule is the native player's (crates/unone-native-player/src/render/pace.rs), which times a
+// frame in four and also knows how fast the GPU runs (gauge.rs). Here every frame is timed, by the clock alone: the
+// browsers that tell a frame's time are those of computers, whose GPUs slow down less.
 //
 // It acts only when frames are about to be late. A GPU with little to do runs slower to save power, so a long frame
 // says nothing until it nearly fills its time.

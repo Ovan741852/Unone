@@ -1315,6 +1315,7 @@ node scripts/frame-log.mjs run.tsv --cpu 2 --gpu 4 --list 40
 | `worked_ms`, `rules_worked_ms` | What the processor really worked for the drawing thread and for the tick |
 | `gpu_ms` | With `--gpu-times`, where the adapter can |
 | `heap_bytes`, `gpu_bytes`, `draws` | The scripts' memory, GPU memory (Apple only), draw calls |
+| `world`, `gpu_speed` | The share of the width a 3D world is drawn at; how fast the GPU ran lately, of the fastest it can. With little to do it slows down, so compare `gpu_ms` × `gpu_speed` |
 | `mark` | The game's observation `frame_mark`, when it changed |
 | `phases` | The renderer's phases over 0.3 ms, and `built:` with the materials a frame stood still for |
 

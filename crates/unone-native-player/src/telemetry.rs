@@ -155,6 +155,7 @@ impl Telemetry {
             "gpu_ms_most": told.then_some(most),
             "draws": renderer.counts().draws,
             "world_share": renderer.world_share(),
+            "gpu_speed": renderer.gpu_speed(),
             "script_bytes": heap,
             "picture_and_buffer_bytes": gpu_bytes(),
             "process_bytes": held(),
