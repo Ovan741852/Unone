@@ -217,7 +217,8 @@ impl EmbeddedPlayer {
     pub fn rest(&mut self) {
         self.with(|launcher, run| launcher.on_rested(run));
     }
-    /// At rest, when the system is about to stop the app: from now on it may take the game's pictures if it needs their memory.
+    /// When the system needs memory, or is about to stop the app. At rest, it may take the game's pictures from now on. While the
+    /// game is played, every picture it does not show goes, and is loaded when it is shown again.
     pub fn offer_pictures(&mut self) {
         self.launcher.offer_pictures();
     }

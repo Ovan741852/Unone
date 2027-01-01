@@ -155,6 +155,12 @@ impl Surface {
         })
     }
 
+    /// Pictures the page does not show go.
+    pub(crate) fn let_go_of_idle(&mut self) {
+        // A page that waits for its pictures holds some already, and the page before is still shown.
+        if self.waiting.is_none() { self.pictures.keep_idle(0); }
+    }
+
     pub(crate) fn stop_decoding(&mut self) {
         self.pictures.stop_decoding();
     }

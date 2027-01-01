@@ -1,4 +1,4 @@
-//! A game in the background: what its renderer keeps, and how it goes on.
+//! What a renderer gives back: in the background, and when the system is short of memory.
 use super::Renderer;
 use crate::{R, host::SharedWindow, purgeable};
 
@@ -12,6 +12,13 @@ impl Renderer {
         self.gpu.leave_window();
         self.textures.keep_scene_copy(&self.gpu, false);
         self.resize_targets();
+    }
+
+    /// While the game is played: every picture it does not show goes, and is loaded when it is shown again.
+    pub(crate) fn let_go_of_idle(&mut self) {
+        self.residency.groups_mut().let_go();
+        self.textures.let_go_of_idle();
+        self.ui.let_go_of_idle();
     }
 
     /// From now on the system may take the pictures, until `enter_window`.

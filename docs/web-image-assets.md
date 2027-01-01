@@ -94,7 +94,9 @@ Create `player.image-assets.json` in the project root:
 ```
 
 `version`, `groups` and `startup` are required. `budget` is optional; its fields
-default to 64 MiB and 128 entries. Groups are authored presentation choices;
+default to 64 MiB and 128 entries. It limits what is got ready ahead: a group held by
+`load` is never refused, and groups held by `preload` only give way to it
+([why](decisions/0070-the-picture-budget-never-refuses-what-is-needed.md)). Groups are authored presentation choices;
 the engine does not infer groups from IDs or add invisible scene objects.
 Every referenced ID must be a declared `texture2d` with an accepted image
 encoding, or a declared `audio` asset ([sounds in groups](#sounds-in-groups)). Startup groups must exist and be unique. Repeated asset references

@@ -48,10 +48,11 @@ impl App {
         }
     }
 
-    /// The system is about to stop the app. From now on it may take the pictures of a game at rest.
+    /// The system is short of memory (`EmbeddedPlayer::offer_pictures` says what goes).
     #[cfg(any(embedded, target_os = "macos"))]
     pub(crate) fn offer_pictures(&mut self) {
         self.resting.iter_mut().for_each(Resting::offer_pictures);
+        self.display.iter_mut().for_each(Display::let_go_of_idle);
     }
 
     /// The game is out of sight for longer, or the memory is needed: nothing of it stays on the GPU.

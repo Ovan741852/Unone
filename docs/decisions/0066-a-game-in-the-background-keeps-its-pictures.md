@@ -26,6 +26,8 @@ about to stop the app, not at once: on a machine with little memory left the pic
 when the device was lost meanwhile or the new window has another format, the player makes everything again, and prints
 `UNONE_RENDERER_ANEW` with the reason. So a game comes back at once or a little later, but it always comes back.
 
+Called while the game is played, it lets go of the pictures the game does not show ([0070](0070-the-picture-budget-never-refuses-what-is-needed.md)).
+
 **Making everything again uses every core.** The pictures a game names for its first frame (`startup` in its image groups) were
 decoded one after another, before the others were decoded together. Now they all are, which also opens the game sooner.
 

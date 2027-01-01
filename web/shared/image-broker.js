@@ -364,6 +364,17 @@ function createImageAssetGroups({catalog,plan,inspect,acquire,isReady,evict}) {
     for(const id of r.reservedIds){const value=reservations.get(id);if(!value)continue;value.owners.delete(r);if(!value.owners.size){heldBytes-=value.bytes;reservations.delete(id);}}
     r.reservedIds=[];r.reservedBytes=0;evict(ids);
   }
+  // The budget limits what is got ready ahead. What the game needs now is loaded whatever it says, and groups got ready
+  // ahead give way to it: a page that waits for a picture that is refused would wait for good.
+  const fits=(bytes,count)=>heldBytes+bytes<=budget.max_bytes&&reservations.size+count<=budget.max_entries;
+  function lacking(ids,metadata){let bytes=0,count=0;for(let i=0;i<ids.length;i++)if(!reservations.has(ids[i])){bytes+=metadata[i].bytes;count++;}return [bytes,count];}
+  function giveWay(r,ids,metadata){
+    for(const other of records.values()){
+      if(fits(...lacking(ids,metadata)))return;
+      if(other===r||other.mode==='load'||other.state!=='loading'&&other.state!=='ready')continue;
+      other.state='error';other.error=`IMAGE_ASSET_GROUP_BUDGET: ${other.name} gave way`;other.completedAt=imageClock();other.controller.abort();release(other);
+    }
+  }
   function retain(r,id,metadata){
     const hit=isReady(id);
     const lease=acquire(id,'external',metadata);
@@ -379,27 +390,28 @@ function createImageAssetGroups({catalog,plan,inspect,acquire,isReady,evict}) {
   function request(name,mode){
     nameOf(name);if(disposed)throw imageError('IMAGE_ASSET_BROKER_DISPOSED');
     const current=records.get(name);
-    if(current&&(current.state==='loading'||current.state==='ready')){if(mode==='load')current.mode='load';return current.state==='ready'?Promise.resolve(row(name)):current.promise;}
+    if(current&&(current.state==='loading'||current.state==='ready')){current.mode=mode;return current.state==='ready'?Promise.resolve(row(name)):current.promise;}
     const r={name,epoch:++epoch,mode,state:'loading',ready:0,leases:new Map(),reservedIds:[],reservedBytes:0,cacheHits:0,cancelled:false,error:null,startedAt:imageClock(),completedAt:null,controller:new AbortController(),promise:null};records.set(name,r);
     const live=()=>!disposed&&!r.controller.signal.aborted&&records.get(name)===r;
     r.promise=(async()=>{
       try{
         const ids=groupIds.get(name)??[name];
-        if(ids.length>budget.max_entries)throw imageError('IMAGE_ASSET_GROUP_BUDGET',name);
+        if(r.mode!=='load'&&ids.length>budget.max_entries)throw imageError('IMAGE_ASSET_GROUP_BUDGET',name);
         // Another selector already admitted these exact pixels. Take its shared
         // reservation before yielding so a same-tick handoff cannot evict them.
         for(const id of ids)if(reservations.has(id))retain(r,id,null);
         const metadata=await Promise.all(ids.map(id=>inspect(id,{signal:r.controller.signal})));
         const reserve=admission.then(()=>{
           if(!live())throw abortImageError();
-          let bytes=0,count=0;for(let i=0;i<ids.length;i++)if(!reservations.has(ids[i])){bytes+=metadata[i].bytes;count++;}
-          if(heldBytes+bytes>budget.max_bytes||reservations.size+count>budget.max_entries)throw imageError('IMAGE_ASSET_GROUP_BUDGET',name);
+          if(r.mode==='load')giveWay(r,ids,metadata);
+          else if(!fits(...lacking(ids,metadata)))throw imageError('IMAGE_ASSET_GROUP_BUDGET',name);
           for(let i=0;i<ids.length;i++)if(!r.leases.has(ids[i]))retain(r,ids[i],metadata[i]);
         });admission=reserve.catch(()=>{});await reserve;
         await Promise.all([...r.leases.values()].map(lease=>lease.promise.then(()=>{if(live()&&lease.state==='ready')r.ready++;})));
         if(!live())throw abortImageError();r.state='ready';r.completedAt=imageClock();return row(name);
       }catch(error){
-        if(records.get(name)===r){r.cancelled=r.controller.signal.aborted||disposed||error?.name==='AbortError';r.state=r.cancelled?'unloaded':'error';r.error=r.cancelled?null:String(error?.message??error).slice(0,256);r.completedAt=imageClock();r.controller.abort();release(r);}
+        // one that was unloaded or gave way says so already
+        if(records.get(name)===r&&r.state==='loading'){r.cancelled=r.controller.signal.aborted||disposed||error?.name==='AbortError';r.state=r.cancelled?'unloaded':'error';r.error=r.cancelled?null:String(error?.message??error).slice(0,256);r.completedAt=imageClock();r.controller.abort();release(r);}
         throw error;
       }
     })();r.promise.catch(()=>{});return r.promise;
@@ -421,7 +433,7 @@ function createImageAssetGroups({catalog,plan,inspect,acquire,isReady,evict}) {
     let claims=owners.get(name);if(!claims){claims=new Map();owners.set(name,claims);}
     let claim=claims.get(owner);
     if(!claim){claim={mode,request:null,promise:null,cancel:null};claims.set(owner,claim);}
-    if(mode==='load')claim.mode='load';
+    claim.mode=mode; // a page that is left may keep what it needed, for as long as there is room
     const pending=request(name,strongestMode(claims));
     if(records.get(name).state!=='loading')return pending;
     if(claim.request===pending)return claim.promise;

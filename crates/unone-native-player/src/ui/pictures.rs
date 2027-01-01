@@ -241,7 +241,7 @@ impl Pictures {
         }
         if !coming {
             // Until then the page before is still shown.
-            self.let_go();
+            self.keep_idle(KEPT_BYTES);
         }
         Ok((uploaded, coming))
     }
@@ -289,13 +289,14 @@ impl Pictures {
     pub(super) fn stop_decoding(&mut self) {
         self.ahead = None;
     }
-    fn let_go(&mut self) {
+    /// Of the pictures the page does not show, keep those shown most recently that fit `limit` bytes together.
+    pub(super) fn keep_idle(&mut self, limit: u64) {
         let mut idle: Vec<(u64, String, u64)> = self.held.iter().filter(|(_, p)| p.used != self.turn)
             .map(|(id, p)| (p.used, id.clone(), p.bytes)).collect();
         let mut bytes: u64 = idle.iter().map(|(_, _, bytes)| bytes).sum();
         idle.sort();
         for (_, id, size) in idle {
-            if bytes <= KEPT_BYTES { break; }
+            if bytes <= limit { break; }
             bytes -= size;
             self.held.remove(&id);
         }

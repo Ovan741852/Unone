@@ -60,6 +60,8 @@ pub(super) struct Textures {
     pinned: BTreeSet<String>,
     /// Resident textures nothing needs now, with the sync that last needed them.
     idle: BTreeMap<String, u64>,
+    /// How many bytes of them stay after the next frame: IDLE_BYTES, or none when the system is short of memory.
+    idle_limit: u64,
     turn: u64,
     ahead: Option<Beside<R<Decoded>>>,
     /// Whether the game goes on without a picture that is not decoded yet.
@@ -121,6 +123,7 @@ impl Textures {
             dims: BTreeMap::new(),
             pinned: BTreeSet::new(),
             idle: BTreeMap::new(),
+            idle_limit: IDLE_BYTES,
             turn: 0,
             ahead: None,
             patient: false,
@@ -327,15 +330,21 @@ impl Textures {
         for id in self.bound.keys().filter(|id| !needed.contains(*id)) {
             if !self.idle.contains_key(id) { self.idle.insert(id.clone(), turn); }
         }
-        if self.idle_bytes() <= IDLE_BYTES { return; }
-        let kept = recent(&self.idle, &self.bytes, IDLE_BYTES);
+        let limit = std::mem::replace(&mut self.idle_limit, IDLE_BYTES);
+        if self.idle_bytes() <= limit { return; }
+        let kept = recent(&self.idle, &self.bytes, limit);
+        let gone: BTreeSet<String> = self.idle.keys().filter(|id| !kept.contains(*id)).cloned().collect();
         self.idle.retain(|id, _| kept.contains(id));
-        let needed = &needed.union(&kept).cloned().collect::<BTreeSet<_>>();
-        self.bound.retain(|id, _| needed.contains(id));
-        self.views.retain(|id, _| needed.contains(id));
-        self.sampled.retain(|(id, _), _| id.is_empty() || needed.contains(id));
-        self.materials.retain_assets(|id| needed.contains(id));
-        self.bytes.retain(|id, _| needed.contains(id));
+        self.bound.retain(|id, _| !gone.contains(id));
+        self.views.retain(|id, _| !gone.contains(id));
+        self.sampled.retain(|(id, _), _| !gone.contains(id));
+        self.materials.retain_assets(|id| !gone.contains(id));
+        self.bytes.retain(|id, _| !gone.contains(id));
+    }
+
+    /// The next frame keeps only what it needs.
+    pub(super) fn let_go_of_idle(&mut self) {
+        self.idle_limit = 0;
     }
 
     fn idle_bytes(&self) -> u64 {

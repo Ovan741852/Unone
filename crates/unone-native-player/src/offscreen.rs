@@ -87,11 +87,13 @@ fn draw(app: &mut App, frames: &Frames) {
 }
 
 /// `--away`: to the background and back, and what that costs. With UNONE_AWAY=offer the system may take the pictures, with
-/// UNONE_AWAY=suspend nothing stays on the GPU. It stays away for UNONE_AWAY_SECONDS, for a look at its memory from outside.
+/// UNONE_AWAY=suspend nothing stays on the GPU. With UNONE_AWAY=short it goes on being played, and the system is short of memory. It stays away for UNONE_AWAY_SECONDS, for a look at its memory from outside.
 fn go_away(app: &mut App, frames: &Frames) {
     let held = || gpu_bytes().unwrap_or_default() >> 20;
     let (after, before) = (app.drawn(), held());
-    objc2::rc::autoreleasepool(|_| match std::env::var("UNONE_AWAY").as_deref() {
+    let way = std::env::var("UNONE_AWAY");
+    objc2::rc::autoreleasepool(|_| match way.as_deref() {
+        Ok("short") => app.offer_pictures(),
         Ok("suspend") => app.on_suspended(frames),
         Ok("offer") => {
             app.on_rested(frames);
@@ -103,8 +105,9 @@ fn go_away(app: &mut App, frames: &Frames) {
         println!("UNONE_AWAY for {seconds} seconds");
         std::thread::sleep(Duration::from_secs(seconds));
     }
-    let (away, begun) = (held(), Instant::now());
-    let kept = app.on_resumed(frames);
+    let (mut away, begun) = (held(), Instant::now());
+    let kept = way.as_deref() == Ok("short") || app.on_resumed(frames);
     draw(app, frames);
+    if way.as_deref() == Ok("short") { away = held(); }
     println!("UNONE_AWAY after={after} gpu_mib={before} away_mib={away} kept={kept} first_frame_ms={:.1}", begun.elapsed().as_secs_f64() * 1000.);
 }

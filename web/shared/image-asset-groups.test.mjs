@@ -39,7 +39,7 @@ test('individual image and named group share admission, independent release and 
  assert.deepEqual(f.groups.snapshot().streams.map(r=>r.name),['a']);
  assert.deepEqual(f.loaded.sort(),['a','b']);
  assert.equal(f.groups.snapshot().held_entries,2);
- await assert.rejects(viewport.load('c'),/GROUP_BUDGET/);
+ await assert.rejects(viewport.preload('c'),/GROUP_BUDGET/);
  assert.equal(f.groups.status('a').state,'ready');
  f.groups.unload('party');
  assert.equal(f.images.get('a').closed,0);
@@ -63,7 +63,28 @@ test('unload retires only group ownership and never closes a live renderer lease
  const f=fixture();await f.groups.load('one');const renderer=f.broker.acquire('a');f.groups.unload('one');assert.equal(f.images.get('a').closed,0);assert.equal(renderer.state,'ready');assert.equal(f.images.get('b').closed,1);renderer.release();f.broker.dispose();assert.equal(f.images.get('a').closed,1);
 });
 test('aggregate group budget is atomic and rejects excess without decoding it',async()=>{
- const f=fixture({plan:{budget:{max_bytes:32,max_entries:2}}});await f.groups.preload('one');await assert.rejects(f.groups.load('two'),/IMAGE_ASSET_GROUP_BUDGET/);assert.deepEqual(f.loaded,['a','b']);assert.equal(f.groups.snapshot().held_bytes_estimate,32);assert.equal(f.groups.status('two').state,'error');f.broker.dispose();
+ const f=fixture({plan:{budget:{max_bytes:32,max_entries:2}}});await f.groups.preload('one');await assert.rejects(f.groups.preload('two'),/IMAGE_ASSET_GROUP_BUDGET/);assert.deepEqual(f.loaded,['a','b']);assert.equal(f.groups.snapshot().held_bytes_estimate,32);assert.equal(f.groups.status('two').state,'error');f.broker.dispose();
+});
+test('what is needed is loaded over the budget, and what was got ready ahead gives way to it',async()=>{
+ const f=fixture({plan:{budget:{max_bytes:32,max_entries:2}}});
+ await f.groups.preload('one');
+ await f.groups.load('two');
+ assert.equal(f.groups.status('one').state,'error');assert.match(f.groups.status('one').error,/IMAGE_ASSET_GROUP_BUDGET/);
+ assert.equal(f.images.get('a').closed,1);assert.equal(f.images.get('b').closed,0,'the picture of both stays');
+ assert.equal(f.groups.snapshot().held_bytes_estimate,32);
+ await f.groups.load('one');
+ assert.equal(f.groups.status('one').state,'ready');assert.equal(f.groups.status('two').state,'ready');
+ assert.equal(f.groups.snapshot().held_bytes_estimate,48,'both are needed');
+ await f.groups.preload('one');f.groups.unload('two');await f.groups.load('two');
+ assert.equal(f.groups.status('one').state,'error','no longer needed, so it gives way again');
+ f.broker.dispose();
+});
+test('a group that gives way while it is on its way stays refused, not cancelled',async()=>{
+ const waits=[];const f=fixture({plan:{budget:{max_bytes:32,max_entries:2}},load:(url,{signal})=>new Promise((resolve,reject)=>{waits.push({url,resolve});signal.addEventListener('abort',()=>reject(Object.assign(Error('abort'),{name:'AbortError'})),{once:true});})});
+ const ahead=f.groups.preload('one');await flush();const needed=f.groups.load('two');await assert.rejects(ahead);await flush();
+ assert.equal(f.groups.status('one').state,'error');
+ for(const w of waits)w.resolve({width:2,height:2});await needed;
+ assert.equal(f.groups.status('two').state,'ready');f.broker.dispose();
 });
 test('unload cancels pending work; a newer same-name request is not released by stale completion',async()=>{
  const waits=[];const f=fixture({load:(url,{signal})=>new Promise((resolve,reject)=>{waits.push({url,resolve});signal.addEventListener('abort',()=>reject(Object.assign(Error('abort'),{name:'AbortError'})),{once:true});})});

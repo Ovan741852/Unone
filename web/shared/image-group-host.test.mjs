@@ -62,6 +62,8 @@ test('the plan budget and its error reach the game; stale or repeated plans chan
  assert.match(rows[1].error,/IMAGE_ASSET_GROUP_BUDGET/);
  f.host.acceptSnapshot(plan(1,{}));
  assert.equal(f.broker.groups.status('town').state,'ready','an older revision is ignored');
+ f.host.acceptSnapshot(plan(3,{town:'preload',map:'load'}));await settle();
+ assert.deepEqual(exchange(f.host).map(r=>[r.name,r.state]).sort(),[['map','ready'],['town','error']],'the town was needed and gives way now');
  assert.throws(()=>f.host.acceptSnapshot(plan(4,{town:'hold'})),/IMAGE_GROUP_PLAN_INVALID/);
  f.broker.dispose();
 });

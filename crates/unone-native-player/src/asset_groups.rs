@@ -4,12 +4,15 @@
 //! few members per frame, keeps held pictures resident and reports each group's
 //! state back as recorded input. A picture that is in no held group still loads
 //! the first time something draws with it, and a sound the first time it plays.
+//!
+//! The plan's budget limits what is got ready ahead. A group the game needs now is loaded whatever the budget says, and
+//! groups got ready ahead give way to it: a page that waits for a picture that is refused would wait for good.
 use std::{
     collections::{BTreeMap, BTreeSet},
     time::{Duration, Instant},
 };
 
-use unone_engine::{ImageGroupPlanUpdate, ImageGroupReceipt, ImageGroupState};
+use unone_engine::{ImageGroupPlanUpdate, ImageGroupReceipt, ImageGroupRequest, ImageGroupState};
 
 use crate::{Package, sprite_resources::Budget};
 
@@ -36,6 +39,12 @@ pub(crate) enum Fetched {
     Later,
 }
 
+/// What the game asked of a group, and why it could not be had.
+struct Hold {
+    needed: bool,
+    error: Option<String>,
+}
+
 pub(crate) struct AssetGroups {
     members: BTreeMap<String, Vec<String>>,
     /// Members needed before the first frame; they stay loaded.
@@ -44,8 +53,7 @@ pub(crate) struct AssetGroups {
     sounds: BTreeMap<String, String>,
     budget: Budget,
     revision: Option<u64>,
-    /// Held groups, each with why it failed.
-    held: BTreeMap<String, Option<String>>,
+    held: BTreeMap<String, Hold>,
     loaded: BTreeMap<String, Loaded>,
     released: BTreeSet<String>,
     sent: BTreeMap<String, ImageGroupReceipt>,
@@ -112,11 +120,16 @@ impl AssetGroups {
             self.held.remove(&name);
             self.released.insert(name);
         }
-        for name in groups.into_keys() {
-            if !self.held.contains_key(&name) || plan.retries.contains(&name) {
-                self.released.remove(&name);
-                self.sent.remove(&name);
-                self.held.insert(name, None);
+        for (name, request) in groups {
+            let needed = request == ImageGroupRequest::Load;
+            match self.held.get_mut(&name) {
+                // what had no room while it could wait is asked for anew once it cannot
+                Some(hold) if !plan.retries.contains(&name) && (hold.error.is_none() || hold.needed || !needed) => hold.needed = needed,
+                _ => {
+                    self.released.remove(&name);
+                    self.sent.remove(&name);
+                    self.held.insert(name, Hold { needed, error: None });
+                }
             }
         }
         self.drop_unheld();
@@ -125,7 +138,7 @@ impl AssetGroups {
     /// Forget members no working group holds; the renderer then frees their textures.
     fn drop_unheld(&mut self) {
         let mut keep: BTreeSet<String> = self.startup.iter().cloned().collect();
-        for (name, _) in self.held.iter().filter(|(_, error)| error.is_none()) {
+        for (name, _) in self.held.iter().filter(|(_, hold)| hold.error.is_none()) {
             keep.extend(self.members(name).iter().cloned());
         }
         self.loaded.retain(|id, _| keep.contains(id));
@@ -136,21 +149,52 @@ impl AssetGroups {
         self.startup.iter().filter(|id| !self.loaded.contains_key(*id) && !self.sounds.contains_key(*id)).cloned().collect()
     }
 
-    /// Load missing members. `picture` uploads one within the bytes left; its flag says the picture may come later.
+    /// How many pictures are loaded, and their bytes.
+    fn used(&self) -> (usize, u64) {
+        self.loaded.values().filter(|member| member.picture).fold((0, 0), |(count, bytes), member| (count + 1, bytes + member.bytes))
+    }
+
+    fn over_budget(&self) -> bool {
+        let (count, bytes) = self.used();
+        count > self.budget.max_entries || bytes > self.budget.max_bytes
+    }
+
+    /// Let go of groups got ready ahead until what is needed fits.
+    fn give_way(&mut self) {
+        while self.over_budget() && let Some((name, hold)) = self.held.iter_mut().find(|(_, hold)| !hold.needed && hold.error.is_none()) {
+            hold.error = Some(format!("IMAGE_ASSET_GROUP_BUDGET: {name} gave way"));
+            self.drop_unheld();
+        }
+    }
+
+    /// The system is short of memory: what was got ready ahead goes, and is loaded once it is needed.
+    pub(crate) fn let_go(&mut self) {
+        for (name, hold) in self.held.iter_mut().filter(|(_, hold)| !hold.needed && hold.error.is_none()) {
+            hold.error = Some(format!("IMAGE_ASSET_GROUP_MEMORY: {name} was let go, the system is short of memory"));
+        }
+        self.drop_unheld();
+    }
+
+    /// Load missing members, those of needed groups first. `picture` uploads one within the bytes left; its flag says the
+    /// picture may come later.
     pub(crate) fn advance(&mut self, package: &Package, mut picture: impl FnMut(&str, u64, bool) -> R<Fetched>) -> R<()> {
         for id in self.startup.clone() {
-            self.load(package, &id, |id, left| picture(id, left, false))?;
+            self.load(package, &id, true, |id, left| picture(id, left, false))?;
         }
         let started = Instant::now();
-        for name in self.held.keys().cloned().collect::<Vec<_>>() {
-            if self.held[&name].is_some() { continue; }
+        let mut names: Vec<(bool, String)> = self.held.iter().map(|(name, hold)| (!hold.needed, name.clone())).collect();
+        names.sort();
+        for (ahead, name) in names {
+            if self.held[&name].error.is_some() { continue; }
             for id in self.members(&name).to_vec() {
-                match self.load(package, &id, |id, left| picture(id, left, true)) {
+                let loaded = self.load(package, &id, !ahead, |id, left| picture(id, left, true));
+                if !ahead { self.give_way(); }
+                match loaded {
                     Ok(false) => continue,
                     Ok(true) if started.elapsed() < FRAME_BUDGET => continue,
                     Ok(true) => return Ok(()),
                     Err(error) => {
-                        self.held.insert(name.clone(), Some(error));
+                        self.held.insert(name.clone(), Hold { needed: !ahead, error: Some(error) });
                         self.drop_unheld();
                         break;
                     }
@@ -161,7 +205,7 @@ impl AssetGroups {
     }
 
     /// Whether `id` was loaded now, not before and not still on its way.
-    fn load(&mut self, package: &Package, id: &str, mut picture: impl FnMut(&str, u64) -> R<Fetched>) -> R<bool> {
+    fn load(&mut self, package: &Package, id: &str, needed: bool, mut picture: impl FnMut(&str, u64) -> R<Fetched>) -> R<bool> {
         if self.loaded.contains_key(id) { return Ok(false); }
         let loaded = if let Some(path) = self.sounds.get(id) {
             match package.get(path) {
@@ -169,10 +213,9 @@ impl AssetGroups {
                 sound => Loaded { bytes: sound?.len() as u64, picture: false },
             }
         } else {
-            let pictures = self.loaded.values().filter(|member| member.picture);
-            let (count, used) = pictures.fold((0, 0), |(count, used), member| (count + 1, used + member.bytes));
-            let fetched = if count < self.budget.max_entries { picture(id, self.budget.max_bytes.saturating_sub(used))? } else { Fetched::OverBudget };
-            match fetched {
+            let (count, used) = self.used();
+            let left = if needed { u64::MAX } else { self.budget.max_bytes.saturating_sub(used) };
+            match if needed || count < self.budget.max_entries { picture(id, left)? } else { Fetched::OverBudget } {
                 Fetched::Ready(bytes) => Loaded { bytes, picture: true },
                 Fetched::Later => return Ok(false),
                 Fetched::OverBudget => return Err(format!("IMAGE_ASSET_GROUP_BUDGET: {id}")),
@@ -208,9 +251,9 @@ impl AssetGroups {
             let total = self.members(&name).len() as u32;
             changed.push(ImageGroupReceipt { name, state: ImageGroupState::Unloaded, total, ready: 0, bytes: 0, error: None });
         }
-        for (name, error) in &self.held {
+        for (name, hold) in &self.held {
             if changed.len() >= MAX_RECEIPTS { break; }
-            let receipt = self.receipt(name, error.as_ref());
+            let receipt = self.receipt(name, hold.error.as_ref());
             if self.sent.get(name) != Some(&receipt) { changed.push(receipt); }
         }
         for receipt in changed.iter().filter(|receipt| receipt.state != ImageGroupState::Unloaded) {
@@ -225,8 +268,9 @@ impl AssetGroups {
     }
 
     pub(crate) fn report(&self) -> serde_json::Value {
-        serde_json::json!({"declared":self.members.len(),"held":self.held.len(),"failed":self.held.values().flatten().count(),
-            "loaded_members":self.loaded.len(),"loaded_picture_bytes":self.loaded.values().filter(|m| m.picture).map(|m| m.bytes).sum::<u64>()})
+        let (_, bytes) = self.used();
+        serde_json::json!({"declared":self.members.len(),"held":self.held.len(),"failed":self.held.values().filter(|hold| hold.error.is_some()).count(),
+            "loaded_members":self.loaded.len(),"loaded_picture_bytes":bytes,"over_budget_bytes":bytes.saturating_sub(self.budget.max_bytes)})
     }
 }
 
@@ -234,7 +278,7 @@ impl AssetGroups {
 mod tests {
     use super::*;
     use serde_json::json;
-    use unone_engine::ImageGroupRequest::Load;
+    use unone_engine::ImageGroupRequest::{Load, Preload};
 
     fn package() -> Package {
         let plan = json!({"version":1,"groups":{"town":["tree","bell"],"cave":["bat","tree"],"menu":["logo"]},"startup":["menu"]});
@@ -247,8 +291,12 @@ mod tests {
         AssetGroups::new(package, &assets, budget).unwrap()
     }
     fn plan(revision: u64, names: &[&str], retries: &[&str]) -> ImageGroupPlanUpdate {
+        asked(revision, names, &[], retries)
+    }
+    fn asked(revision: u64, needed: &[&str], ahead: &[&str], retries: &[&str]) -> ImageGroupPlanUpdate {
+        let named = |names: &[&str], request| names.iter().map(|name| ((*name).to_owned(), request)).collect::<Vec<_>>();
         ImageGroupPlanUpdate {
-            revision, groups: Some(names.iter().map(|name| ((*name).to_owned(), Load)).collect()),
+            revision, groups: Some(named(needed, Load).into_iter().chain(named(ahead, Preload)).collect()),
             fetch: vec![], retries: retries.iter().map(|name| (*name).to_owned()).collect(),
         }
     }
@@ -303,18 +351,53 @@ mod tests {
     }
 
     #[test]
-    fn a_group_over_the_budget_fails_alone_and_can_be_retried() {
+    fn a_group_got_ready_ahead_over_the_budget_fails_alone_and_can_be_retried() {
         let package = package();
         let mut groups = groups(&package, Budget { max_bytes: 32, max_entries: 8 });
-        groups.accept(plan(1, &["cave", "town"], &[]));
+        groups.accept(asked(1, &[], &["cave", "town"], &[]));
         settle(&mut groups, &package);
         let rows = groups.receipts();
         assert_eq!((rows[0].name.as_str(), rows[0].state), ("cave", ImageGroupState::Error));
         assert!(rows[0].error.as_ref().unwrap().contains("IMAGE_ASSET_GROUP_BUDGET"));
         assert_eq!((rows[1].name.as_str(), rows[1].state), ("town", ImageGroupState::Ready));
         unone_engine::PresentationResourceInput { image_groups: rows, ..Default::default() }.validate().unwrap();
-        groups.accept(plan(2, &["cave"], &["cave"]));
+        groups.accept(asked(2, &[], &["cave"], &["cave"]));
         groups.budget.max_bytes = 64;
+        settle(&mut groups, &package);
+        assert_eq!(groups.receipts().last().unwrap().state, ImageGroupState::Ready);
+    }
+
+    #[test]
+    fn what_is_needed_is_loaded_over_the_budget_and_what_was_got_ready_ahead_gives_way() {
+        let package = package();
+        let state = |groups: &AssetGroups, name: &str| groups.receipt(&name.to_owned(), groups.held[name].error.as_ref()).state;
+        let mut groups = groups(&package, Budget { max_bytes: 48, max_entries: 8 });
+        groups.accept(asked(1, &[], &["cave"], &[]));
+        settle(&mut groups, &package);
+        assert_eq!(state(&groups, "cave"), ImageGroupState::Ready, "the menu and the cave fit: 48 bytes");
+        groups.budget.max_bytes = 32;
+        groups.accept(asked(2, &["town"], &["cave"], &[]));
+        settle(&mut groups, &package);
+        assert_eq!((state(&groups, "town"), state(&groups, "cave")), (ImageGroupState::Ready, ImageGroupState::Error));
+        assert_eq!(groups.used(), (2, 32), "the bat is gone, the tree of both stays");
+        groups.accept(asked(3, &["town", "cave"], &[], &[]));
+        settle(&mut groups, &package);
+        assert_eq!(state(&groups, "cave"), ImageGroupState::Ready, "needed now: asked for anew without a retry");
+        assert_eq!(groups.report()["over_budget_bytes"], 16);
+    }
+
+    #[test]
+    fn when_memory_is_short_only_what_is_needed_stays() {
+        let package = package();
+        let mut groups = groups(&package, Budget { max_bytes: 512, max_entries: 8 });
+        groups.accept(asked(1, &["cave"], &["town"], &[]));
+        settle(&mut groups, &package);
+        groups.let_go();
+        settle(&mut groups, &package);
+        assert_eq!(groups.pictures().collect::<Vec<_>>(), ["bat", "logo", "tree"], "the cave and the menu");
+        let town = groups.receipts().into_iter().find(|row| row.name == "town").unwrap();
+        assert!(town.error.unwrap().contains("IMAGE_ASSET_GROUP_MEMORY"));
+        groups.accept(asked(2, &["town"], &[], &[]));
         settle(&mut groups, &package);
         assert_eq!(groups.receipts().last().unwrap().state, ImageGroupState::Ready);
     }

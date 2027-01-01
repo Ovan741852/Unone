@@ -1241,7 +1241,8 @@ UNONE_AWAY after=250 gpu_mib=204 away_mib=191 kept=true first_frame_ms=9.1
 ```
 
 `UNONE_AWAY=offer` lets the system take the pictures, as iOS may once the app sleeps, and `UNONE_AWAY=suspend` lets go of
-everything, as a host does that needs the memory. `UNONE_AWAY_SECONDS=10` stays
+everything, as a host does that needs the memory. `UNONE_AWAY=short` stays and says the system is short of memory: pictures
+the game does not show go (`away_mib` is then what is left after the next frame). `UNONE_AWAY_SECONDS=10` stays
 away that long, to look at the process from outside (`footprint`). See [decision 0066](decisions/0066-a-game-in-the-background-keeps-its-pictures.md).
 
 What the player does by itself:

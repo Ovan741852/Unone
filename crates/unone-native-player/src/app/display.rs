@@ -77,6 +77,10 @@ impl Display {
         }
     }
 
+    pub(super) fn let_go_of_idle(&mut self) {
+        self.renderer.let_go_of_idle();
+    }
+
     /// The app goes to the background, and its window may go.
     pub(super) fn rest(mut self) -> Resting {
         self.renderer.leave_window();
