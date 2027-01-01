@@ -11,13 +11,7 @@ use unone_engine::{Geometry3DPlacement, ShaderMaterialDefinition, Shared};
 /// `shader_uniforms` holds the values of the materials in `shader_materials`, which come without them: a game may
 /// change a value in every tick, and the text of a shader hardly ever.
 pub(super) const TABLES: [&str; 8] = [
-    "geometry3d",
-    "geometry3d_instances",
-    "geometry3d_placements",
-    "data_textures",
-    "geometry3d_shown",
-    "picture",
-    "shader_materials",
+    "geometry3d", "geometry3d_instances", "geometry3d_placements", "data_textures", "geometry3d_shown", "picture", "shader_materials",
     "shader_uniforms",
 ];
 
@@ -281,7 +275,7 @@ mod tests {
         assert_eq!(whole["world"]["shader_materials"]["fire"]["fragment"], shade);
         assert!(whole["world"]["shader_materials"]["fire"].get("uniforms").is_none(), "{whole}");
         assert_eq!(whole["world"]["shader_uniforms"], serde_json::json!({"fire": {"glow": 1.0}, "ice": {"glow": 2.0}}));
-        let mut read = |revision: u32| {
+        let read = |revision: u32| {
             unone_web_world_tables_read(revision);
             let next = tick();
             (ids(&next["world"]["shader_materials"]).len(), next["world"]["shader_uniforms"].clone())

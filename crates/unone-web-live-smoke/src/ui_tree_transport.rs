@@ -138,7 +138,8 @@ fn delta(previous: &Lease, next: &[u8], children: &Children, base_offset: usize)
     {
         return None;
     }
-    let mut before: HashMap<&[u8], usize> = old.spans.iter().enumerate().map(|(index, &(start, end))| (&old_bytes[start..end], index)).collect();
+    let mut before: HashMap<&[u8], usize> =
+        old.spans.iter().enumerate().map(|(index, &(start, end))| (&old_bytes[start..end], index)).collect();
     let (mut kept, mut changed) = (Vec::<(usize, usize, usize)>::new(), Vec::<(usize, usize)>::new());
     let mut in_gap = false;
     for (index, &(start, end)) in children.spans.iter().enumerate() {

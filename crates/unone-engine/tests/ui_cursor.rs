@@ -39,7 +39,10 @@ fn a_pose_is_published_and_one_at_rest_keeps_the_old_shape() {
     );
     let r = runtime(&format!("api.ui.setCursor({{kind='image',{still},rotation=0,scale_x=1,scale_y=1,offset_x=0,offset_y=0}})"));
     let published = serde_json::to_value(r.observe()).unwrap()["ui_cursor"].clone();
-    assert!(["size", "source", "rotation", "scale_x", "scale_y", "offset_x", "offset_y"].iter().all(|field| published.get(field).is_none()), "{published}");
+    assert!(
+        ["size", "source", "rotation", "scale_x", "scale_y", "offset_x", "offset_y"].iter().all(|field| published.get(field).is_none()),
+        "{published}"
+    );
 }
 
 #[test]

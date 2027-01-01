@@ -9,7 +9,9 @@ const MOST: usize = 4;
 fn no_tick_gives_back_a_whole_heap() {
     let lua = Lua::new();
     // A tick makes small tables and forgets them; what the game keeps stays a tenth of them.
-    let tick: mlua::Function = lua.load(r#"
+    let tick: mlua::Function = lua
+        .load(
+            r#"
         local kept = {}
         return function(made: number)
             for i = 1, made do
@@ -17,7 +19,10 @@ fn no_tick_gives_back_a_whole_heap() {
                 if i % 10 == 0 then kept[(i * 7919) % 100000 + 1] = one end
             end
         end
-    "#).eval().unwrap();
+    "#,
+        )
+        .eval()
+        .unwrap();
     lua.gc_stop();
     let before = lua.used_memory();
     tick.call::<()>(1000).unwrap();

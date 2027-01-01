@@ -3,7 +3,10 @@
 use naga::{
     Module, ShaderStage,
     back::msl::{BindSamplerTarget, BindTarget, EntryPointResources, Options, PipelineOptions, write_string},
-    proc::{BoundsCheckPolicies, BoundsCheckPolicy::{Restrict, Unchecked}},
+    proc::{
+        BoundsCheckPolicies,
+        BoundsCheckPolicy::{Restrict, Unchecked},
+    },
     valid::{Capabilities, ValidationFlags, Validator},
 };
 

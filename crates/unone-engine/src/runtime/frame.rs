@@ -192,7 +192,7 @@ impl<'a> Frame<'a> {
             }
             show.map_or(Ok(()), |away| self.script.on_show(away).or_else(|error| self.forgive(&error)))
         });
-        told.inspect_err(|error: &Box<Diagnostic>| self.abort_work(&error.explanation))?;
+        told.inspect_err(|error| self.abort_work(&error.explanation))?;
         Ok(time)
     }
 

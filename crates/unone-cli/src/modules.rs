@@ -56,7 +56,7 @@ pub fn bring_up_to_date(project: &Path, wanted: &[String]) -> Result<ModulesRepo
     let sounds = wanted.iter().any(|w| w == "sounds") || folder.join("sounds.luau").is_file();
     for (name, source) in sources {
         let path = folder.join(format!("{name}.luau"));
-        if !path.is_file() && !wanted.iter().any(|w| w == name) && !(sounds && name == "sound-rules") {
+        if !(path.is_file() || wanted.iter().any(|w| w == name) || (sounds && name == "sound-rules")) {
             continue;
         }
         report.present.push(name);
@@ -91,7 +91,9 @@ fn write(path: &Path, text: &str) -> Result<bool> {
 /// The module `sounds` reads: every sound of the asset manifest and its seconds. And the ids it could not measure.
 fn sound_lengths(paths: &ProjectPaths) -> Result<(String, Vec<String>)> {
     let assets = match &paths.asset_manifest {
-        Some(path) => serde_json::from_slice::<unone_engine::AssetManifest>(&fs::read(path)?).with_context(|| path.display().to_string())?.assets,
+        Some(path) => {
+            serde_json::from_slice::<unone_engine::AssetManifest>(&fs::read(path)?).with_context(|| path.display().to_string())?.assets
+        }
         None => Vec::new(),
     };
     let (mut lengths, mut unmeasured) = (BTreeMap::new(), Vec::new());
@@ -143,7 +145,8 @@ mod tests {
     fn sounds_come_with_their_rules_and_with_how_long_each_sound_of_the_project_plays() {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("main.luau"), "return {}").unwrap();
-        fs::write(dir.path().join("project.unone.json"), r#"{"name":"x","entry_script":"main.luau","asset_manifest":"assets.json"}"#).unwrap();
+        fs::write(dir.path().join("project.unone.json"), r#"{"name":"x","entry_script":"main.luau","asset_manifest":"assets.json"}"#)
+            .unwrap();
         fs::write(
             dir.path().join("assets.json"),
             r#"{"assets":[{"id":"audio://tap","source":"tap.wav","kind":"audio"},{"id":"audio://gone","source":"gone.wav","kind":"audio"},
