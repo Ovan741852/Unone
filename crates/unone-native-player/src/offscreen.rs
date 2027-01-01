@@ -92,12 +92,12 @@ fn go_away(app: &mut App, frames: &Frames) {
     let held = || gpu_bytes().unwrap_or_default() >> 20;
     let (after, before) = (app.drawn(), held());
     objc2::rc::autoreleasepool(|_| match std::env::var("UNONE_AWAY").as_deref() {
-        Ok("suspend") => app.on_suspended(),
+        Ok("suspend") => app.on_suspended(frames),
         Ok("offer") => {
-            app.on_rested();
+            app.on_rested(frames);
             app.offer_pictures();
         }
-        _ => app.on_rested(),
+        _ => app.on_rested(frames),
     });
     if let Some(seconds) = std::env::var("UNONE_AWAY_SECONDS").ok().and_then(|text| text.parse().ok()) {
         println!("UNONE_AWAY for {seconds} seconds");

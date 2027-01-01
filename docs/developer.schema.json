@@ -719,6 +719,17 @@
           },
           "description": "Host-owned UTF-8 editing snapshots, one event per ID per successful tick.",
           "type": "object"
+        },
+        "visibility": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Visibility"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The player put the game away, or looks at it again, since the last tick (docs/put-away.md)."
         }
       },
       "type": "object"
@@ -2183,6 +2194,39 @@
         "device_pixel_ratio"
       ],
       "type": "object"
+    },
+    "Visibility": {
+      "description": "What `Game.onHide` and `Game.onShow` hear. Consumed once by a successful tick, like host data.",
+      "oneOf": [
+        {
+          "const": "hide",
+          "description": "The game is put away: the tab or the app is no longer in front.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The player is back, after `away` real seconds.",
+          "properties": {
+            "show": {
+              "additionalProperties": false,
+              "properties": {
+                "away": {
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "away"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "show"
+          ],
+          "type": "object"
+        }
+      ]
     }
   },
   "$id": "https://unone.dev/schema/developer.schema.json",

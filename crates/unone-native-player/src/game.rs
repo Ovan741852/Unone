@@ -7,7 +7,10 @@ use unone_engine::{DisplayConfig, EngineRuntime, ErrorPolicy, InputFrame, WorldS
 
 use crate::{
     R, Settings,
+    controls::{Controls, Sight},
     package::{DataFiles, LoadedPackage, Package, start_runtime},
+    pace::Ticking,
+    physical::View,
     recovery,
     render::Renderer,
     replay::{self, InputSequence},
@@ -82,6 +85,11 @@ impl Game {
         &self.snapshot
     }
 
+    /// Whether the game has `onHide` or `onShow`. A replay hears what was recorded.
+    pub(crate) fn hears_of_leaving(&self) -> bool {
+        !self.is_replay() && self.rules.ask(|kernel| kernel.runtime.has_visibility_hooks())
+    }
+
     /// Every object the scripts hold (`EngineRuntime::heap_dump`).
     pub(crate) fn heap_dump(&self) -> Option<String> {
         self.rules.ask(|kernel| kernel.runtime.script_heap().dump())
@@ -110,6 +118,17 @@ impl Game {
 impl Game {
     pub(crate) fn is_replay(&self) -> bool {
         self.replay.is_some()
+    }
+
+    /// How the ticks of the next frame are chosen.
+    pub(crate) fn ticking(&self, settings: &Settings) -> Ticking {
+        if settings.freeze_simulation || self.snapshot.application.quit_requested || self.awaits_presentation() {
+            Ticking::Held
+        } else if settings.fixed_tick {
+            Ticking::EachFrame
+        } else {
+            Ticking::RealTime
+        }
     }
 
     /// The recorded input of the next tick, in a replay.
@@ -149,6 +168,25 @@ impl Game {
             replay.applied();
         }
         Ok(Some(took))
+    }
+
+    /// Tells the game that it is put away, while it still can run. The system may freeze the app as soon as this returns, so
+    /// it waits for that tick, and for what the game saves in it to be on disk. A game without `onHide` and `onShow` is
+    /// told nothing and gets no tick it would not have had; one that stands still hears of both when it goes on.
+    pub(crate) fn put_away(&mut self, controls: &mut Controls, window: Option<View>, mut renderer: Option<&mut Renderer>, settings: &Settings) -> R<()> {
+        if !self.hears_of_leaving() {
+            return Ok(());
+        }
+        controls.put_away();
+        self.settle(renderer.as_deref_mut())?;
+        if matches!(self.ticking(settings), Ticking::Held) {
+            return Ok(());
+        }
+        // Nothing is drawn any more, so no picture is asked for.
+        let input = controls.frame(Sight { snapshot: &self.snapshot, window })?;
+        self.begin(input, true, renderer.as_deref_mut());
+        self.settle(renderer)?;
+        self.rules.ask(|kernel| kernel.save.settle())
     }
 
     /// Lets a tick under way end without showing it: the run is over.

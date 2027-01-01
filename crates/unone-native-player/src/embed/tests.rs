@@ -9,6 +9,12 @@ use super::EmbeddedPlayer;
 
 const SIZE: PhysicalSize<u32> = PhysicalSize::new(320, 180);
 const SCRIPT: &str = "return {start = function(api) end, update = function(api, dt) end}";
+/// Notes what it hears and after which tick, and saves as it is put away.
+const LISTENER: &str = "local log, ticks = {}, 0
+local function note(api, word) table.insert(log, word) api.observation.set('log', table.concat(log, ' ')) end
+return {start = function(api) end, update = function(api, dt) ticks += 1 end,
+onHide = function(api) note(api, 'hide') api.save.set({ticks = ticks}) end,
+onShow = function(api, away) note(api, 'show') api.observation.set('away', away) end}";
 
 fn window() -> NonNull<c_void> {
     #[link(name = "user32")]
@@ -25,11 +31,11 @@ fn window() -> NonNull<c_void> {
 }
 
 /// A small exported game on the disk.
-fn package() -> PathBuf {
-    let base = std::env::temp_dir().join(format!("unone-embed-{}", std::process::id()));
+fn package(name: &str, script: &str) -> PathBuf {
+    let base = std::env::temp_dir().join(format!("unone-embed-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(base.join("content")).unwrap();
-    let project = json!({"config": {"name": "rests", "entry_script": "main.luau"}, "script": SCRIPT}).to_string();
+    let project = json!({"config": {"name": name, "entry_script": "main.luau"}, "script": script}).to_string();
     let files = [("content/project.json", project), ("content/assets.json", json!({"assets": []}).to_string()), ("content/presentation.json", "{}".into())];
     let listed = files.map(|(path, text)| {
         std::fs::write(base.join(path), &text).unwrap();
@@ -55,7 +61,7 @@ fn play(player: &mut EmbeddedPlayer, more: u64) {
 
 #[test]
 fn gpu_a_game_back_from_the_background_still_has_its_pictures() {
-    let base = package();
+    let base = package("rests", SCRIPT);
     let mut player = EmbeddedPlayer::start(window(), SIZE, 1., &base, &base.join("data")).unwrap();
     play(&mut player, 3);
     let mut png = std::io::Cursor::new(Vec::new());
@@ -89,7 +95,7 @@ fn gpu_a_game_back_from_the_background_still_has_its_pictures() {
 #[test]
 #[ignore = "requires a native GPU; run explicitly on a verified host"]
 fn gpu_a_host_can_ask_what_the_game_takes() {
-    let base = package();
+    let base = package("takes", SCRIPT);
     let mut player = EmbeddedPlayer::start(window(), SIZE, 1., &base, &base.join("data")).unwrap();
     play(&mut player, 3);
     let mut load = || {
@@ -104,6 +110,43 @@ fn gpu_a_host_can_ask_what_the_game_takes() {
     let second = load();
     assert!(second["gpu_ms_most"].as_f64() >= second["gpu_ms"].as_f64() && second["gpu_ms"].as_f64() > Some(0.), "{second}");
     assert!(second["script_bytes"].as_u64() > Some(0) && second["draws"].is_u64(), "{second}");
+    drop(player);
+    let _ = std::fs::remove_dir_all(base);
+}
+
+#[test]
+fn gpu_a_game_hears_once_that_the_player_left_and_once_of_the_return() {
+    let base = package("hears", LISTENER);
+    let mut player = EmbeddedPlayer::start(window(), SIZE, 1., &base, &base.join("data")).unwrap();
+    play(&mut player, 3);
+    let heard = |player: &EmbeddedPlayer| {
+        let snapshot = player.launcher.game().unwrap().snapshot();
+        (snapshot.frame, snapshot.observations.get("log").and_then(|log| log.as_str()).unwrap_or_default().to_owned())
+    };
+    assert_eq!(heard(&player).1, "", "the first look is no return");
+    let leave: [fn(&mut EmbeddedPlayer); 3] = [EmbeddedPlayer::rest, EmbeddedPlayer::suspend, |player| { player.rest(); player.suspend(); }];
+    let mut log = String::new();
+    for leave in leave {
+        leave(&mut player);
+        log = format!("{log} hide").trim().to_owned();
+        let (frame, left) = heard(&player);
+        assert_eq!(left, log, "before the app may be frozen");
+        let saved = std::fs::read_dir(base.join("data")).unwrap().flatten().filter_map(|file| std::fs::read_to_string(file.path()).ok());
+        assert!(saved.into_iter().any(|text| text.contains(&format!("\"ticks\":{}", frame - 1))), "what it saved is on the disk");
+        player.frame();
+        assert_eq!(heard(&player).0, frame, "it stands still");
+        std::thread::sleep(Duration::from_millis(60));
+        player.resume();
+        // By ticks: a window nobody sees may draw several frames in one.
+        while heard(&player).0 < frame + 2 {
+            play(&mut player, 1);
+        }
+        log += " show";
+        assert_eq!(heard(&player).1, log);
+        let away = player.launcher.game().unwrap().snapshot().observations["away"].as_f64().unwrap();
+        assert!((0.05..10.).contains(&away), "{away}");
+    }
+    assert_eq!(player.error(), None);
     drop(player);
     let _ = std::fs::remove_dir_all(base);
 }

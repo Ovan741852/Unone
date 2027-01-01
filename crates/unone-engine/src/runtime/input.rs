@@ -9,7 +9,12 @@ use std::{
 };
 
 use super::EngineRuntime;
-use crate::{diagnostics::Diagnostic, project::InputFrame, values::Vec2, world::WorldSnapshot};
+use crate::{
+    diagnostics::Diagnostic,
+    project::{InputFrame, Visibility},
+    values::Vec2,
+    world::WorldSnapshot,
+};
 
 /// Where the pointer is and whether it is down.
 #[derive(Debug, Clone, Default)]
@@ -26,6 +31,7 @@ struct Once {
     text_inputs: BTreeMap<String, crate::project::TextInputInteraction>,
     /// Parsed at admission (shared, so a tick and its retry do not copy it).
     host_data: BTreeMap<String, Rc<serde_json::Value>>,
+    visibility: Option<Visibility>,
 }
 
 /// What only this tick reads: which actions changed, and what was reported once.
@@ -44,6 +50,8 @@ pub(super) struct InputState {
     down: BTreeMap<String, bool>,
     /// `down` as the last committed tick saw it.
     previous_down: BTreeMap<String, bool>,
+    /// Whether the last committed tick left the game put away.
+    hidden: bool,
     pointer: Pointer,
     /// Connected gamepads' sticks and triggers this tick (buttons are actions).
     gamepads: Vec<crate::project::GamepadInput>,
@@ -102,6 +110,16 @@ impl InputState {
 
     pub(super) fn host_data(&self, channel: &str) -> Option<&serde_json::Value> {
         self.now.once.host_data.get(channel).map(Rc::as_ref)
+    }
+
+    /// Whether this tick begins with `Game.onHide`, and with `Game.onShow` after how many seconds. A return whose
+    /// leaving no tick heard of has both, so the two always come in pairs.
+    pub(super) fn visibility_calls(&self) -> (bool, Option<f64>) {
+        match self.now.once.visibility {
+            None => (false, None),
+            Some(Visibility::Hide) => (!self.hidden, None),
+            Some(Visibility::Show { away }) => (!self.hidden, Some(away)),
+        }
     }
 
     pub(super) fn physical(&self) -> &crate::physical_input_session::PhysicalSession {
@@ -174,6 +192,7 @@ impl InputState {
         self.pending.sliders.extend(frame.ui_sliders.clone());
         self.pending.text_inputs.extend(frame.ui_text_inputs.clone());
         self.pending.host_data.extend(host_data);
+        self.pending.visibility = frame.visibility.or(self.pending.visibility);
         if !frame.presentation_resources.is_empty() {
             self.pending_presentation = frame.presentation_resources.clone();
         }
@@ -233,6 +252,9 @@ impl InputTick {
     pub(super) fn commit(mut self) {
         let mut input = self.input.borrow_mut();
         input.previous_down = std::mem::take(&mut self.down);
+        if let Some(visibility) = input.now.once.visibility {
+            input.hidden = visibility == Visibility::Hide;
+        }
         input.pending = Once::default();
         input.pending_presentation = Default::default();
         input.pending_data_assets = None;
@@ -310,6 +332,11 @@ impl EngineRuntime {
     /// A tick without a frame of its own takes the receipts still pending.
     pub(super) fn begin_pending_data(&self) -> Result<Option<crate::data_assets::deferred::Tick>, Box<Diagnostic>> {
         self.data_assets().begin_tick(self.cells.input.borrow().pending_data_assets.as_deref())
+    }
+
+    /// Whether the game has `onHide` or `onShow`. A host tells only such a game, so that any other ticks as if nobody left.
+    pub fn has_visibility_hooks(&self) -> bool {
+        self.script.has_visibility_hooks()
     }
 
     pub fn physical_input_report(&self) -> serde_json::Value {

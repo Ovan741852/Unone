@@ -3,7 +3,9 @@
 `api.application` is an always-available engine primitive. The game owns pause,
 confirmation, save policy and menu content in Luau. The engine stores lifecycle
 intent; a presentation host decides how to honor it. No game-specific controls
-or rules belong in this namespace.
+or rules belong in this namespace. What the game hears when its player leaves for
+another tab or app and returns is `Game.onHide` and `Game.onShow`: see
+[When the player leaves and returns](put-away.md).
 
 ```luau
 function Game.start(api: EngineApi)

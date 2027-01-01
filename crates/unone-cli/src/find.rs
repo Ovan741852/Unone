@@ -675,6 +675,14 @@ mod tests {
     }
 
     #[test]
+    fn a_player_who_leaves_and_returns_leads_to_the_two_functions() {
+        for need in ["pause in the background", "app switch", "visibilitychange", "offline progress", "回到前景", "離線收益"] {
+            let report = offline(need);
+            assert_eq!(ids(&report, "guide").first().map(String::as_str), Some("docs/put-away.md"), "{need}: {:?}", report.candidates);
+        }
+    }
+
+    #[test]
     fn numbers_that_move_over_time_lead_to_tweens() {
         for need in ["tween", "easing", "screen transition", "animate a value over time", "count up", "補間", "緩動", "轉場"] {
             let report = offline(need);

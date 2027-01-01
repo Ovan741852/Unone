@@ -1,8 +1,8 @@
 //! One display frame: the ticks that are due, sound, pictures and drawing.
 use std::time::{Duration, Instant};
 
-use super::App;
-use crate::{R, application, frame_log::{self, Frame}, host::HostLoop, pace::Ticking};
+use super::{App, Display};
+use crate::{R, application, frame_log::{self, Frame}, host::HostLoop};
 
 /// What comes of a frame the player tried to draw.
 enum Drawn {
@@ -38,7 +38,7 @@ impl App {
         self.follow_safe_area()?;
         let now = Instant::now();
         let elapsed = self.pace.frame(now);
-        let steps = self.pace.steps(elapsed, self.ticking());
+        let steps = self.pace.steps(elapsed, self.game.ticking(&self.settings));
         let measured = self.telemetry.begin(self.game.snapshot().frame);
         let ticking = Instant::now();
         let ran = self.run_ticks(steps, measured)?;
@@ -54,7 +54,7 @@ impl App {
         let sounded = Instant::now();
         self.unsupported.note(self.game.snapshot());
         let drawn = self.present(elapsed, measured)?;
-        let waited = self.waited();
+        let waited = self.display.as_ref().map(Display::waited).unwrap_or_default();
         if steps > 0 {
             self.lanes.worked(ran, ticked.elapsed().saturating_sub(waited));
         }
@@ -80,12 +80,6 @@ impl App {
         }
     }
 
-    /// How long the last drawing waited for the display, which is not work.
-    fn waited(&self) -> Duration {
-        let phases = self.display.iter().flat_map(|display| display.renderer.cpu_phases());
-        Duration::from_secs_f64(phases.filter(|(name, _)| *name == "acquire").map(|(_, ms)| ms / 1000.).sum())
-    }
-
     /// The UIKit safe rectangle can change while the drawable keeps the same size.
     #[cfg(target_os = "ios")]
     fn follow_safe_area(&mut self) -> R<()> {
@@ -98,17 +92,6 @@ impl App {
             self.settings.host_safe_area = Some(safe);
         }
         Ok(())
-    }
-
-    fn ticking(&self) -> Ticking {
-        let ending = self.game.snapshot().application.quit_requested;
-        if self.settings.freeze_simulation || ending || self.game.awaits_presentation() {
-            Ticking::Held
-        } else if self.settings.fixed_tick {
-            Ticking::EachFrame
-        } else {
-            Ticking::RealTime
-        }
     }
 
     /// Advances `steps` ticks, stopping early once the game asks to quit, and says how long they ran. The first of them

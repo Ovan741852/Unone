@@ -235,7 +235,7 @@ pub use project::{
     AnimationAssertion, AudioAssertion, EffectsAssertion, GAMEPAD_BUTTONS, GAMEPAD_SLOTS, GamepadInput, ImportConfig, ImportRoot,
     ImporterSpec, InputFrame, ObservationAssertion, PointerInput, ProjectConfig, ProjectFileStatus, ProjectInitAction, ProjectInitFile,
     ProjectInitReport, ProjectInspectReport, SliderInteraction, SliderPhase, TestAssertion, TestSpec, TextInputInteraction, TextInputPhase,
-    UiAssertion, UiPreviewSpec,
+    UiAssertion, UiPreviewSpec, Visibility,
 };
 pub use project::{AspectMode, DisplayConfig, PixelUnit};
 pub use project::{HOST_DATA_MAX_BYTES, HOST_DATA_MAX_CHANNELS, valid_host_data_channel};

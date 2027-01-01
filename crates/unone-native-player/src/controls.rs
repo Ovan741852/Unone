@@ -7,7 +7,7 @@ use unone_engine::{EscapeBehavior, InputFrame, PointerInput, UiTree, Vec2, World
 use winit::event::{KeyEvent, MouseButton, Touch, TouchPhase, WindowEvent};
 
 use crate::{
-    R, gamepad,
+    R, away::Away, gamepad,
     keyboard::{self, key_action},
     mouse, physical, ui,
 };
@@ -57,6 +57,7 @@ pub(crate) struct Controls {
     /// What the next frame holds down before any device is asked: UI actions and the world pointer.
     held: InputFrame,
     host_data: BTreeMap<String, String>,
+    away: Away,
     #[cfg(embedded)]
     host_pads: gamepad::EmbeddedPads,
     /// Whether this machine's controllers play too.
@@ -83,6 +84,7 @@ impl Controls {
         Self {
             held: Default::default(),
             host_data: Default::default(),
+            away: Default::default(),
             #[cfg(embedded)]
             host_pads: Default::default(),
             reads_pads,
@@ -110,6 +112,7 @@ impl Controls {
         }
         let mut input = self.held.clone();
         input.host_data = std::mem::take(&mut self.host_data);
+        input.visibility = self.away.take();
         #[cfg(embedded)]
         self.host_pads.apply(&mut input);
         // Independent held sources with the same action name combine by OR.
@@ -185,6 +188,7 @@ impl Controls {
 impl Controls {
     /// The window is there: at the start and after each return from the background.
     pub(crate) fn shown(&mut self, view: physical::View) {
+        self.away.back();
         if let Some(rows) = &mut self.physical {
             rows.activate(view);
         }
@@ -197,6 +201,11 @@ impl Controls {
             rows.focus(false);
             rows.reset("hidden");
         }
+    }
+
+    /// The player put the game away, which the next tick tells it.
+    pub(crate) fn put_away(&mut self) {
+        self.away.leave();
     }
 
     /// A window event; what is not input is left alone.

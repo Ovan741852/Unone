@@ -267,3 +267,115 @@ fn a_pointer_of_the_games_own_has_a_place_only_while_the_mouse_is_over_the_windo
     assert_eq!(tell(moved()), Some([120.5, 30.]));
     assert_eq!(tell(WindowEvent::Focused(false)), None);
 }
+
+/// Notes what the game hears and after which tick.
+const LISTENER: &str = r#"
+local log, ticks = {}, 0
+local function note(api, word) table.insert(log, word .. '@' .. ticks) api.observation.set('log', table.concat(log, ' ')) end
+return {start=function() end,
+update=function(api) ticks += 1 api.observation.set('ticks', ticks) end,
+onHide=function(api) note(api, 'hide') end,
+onShow=function(api, away) note(api, 'show') api.observation.set('away', away) end}"#;
+
+/// The app around the player, which only hears that the run ended.
+#[derive(Default)]
+struct Around(std::cell::Cell<bool>);
+impl crate::host::HostLoop for Around {
+    fn exit(&self) {
+        self.0.set(true);
+    }
+    fn create_window(&self, _: winit::window::WindowAttributes) -> crate::R<crate::host::SharedWindow> {
+        Err("no window in a test".into())
+    }
+}
+
+const WINDOW: crate::physical::View = crate::physical::View { width: 200, height: 100, scale: 1. };
+
+fn listener(script: &str, settings: Settings) -> App {
+    let saves = settings.save.is_some();
+    let package = Package { on_demand: None, code: Default::default(), digest: "fixture".into(), files: std::collections::BTreeMap::from([
+        ("content/project.json".into(), serde_json::to_vec(&json!({
+            "config":{"name":"native-away","entry_script":"main.luau","systems":{"save":saves,"physics2d":false,"physics3d":false}},"script":script})).unwrap())
+    ]) };
+    App::new(package, settings, None, Instant::now(), save::Store::Unavailable("--save is explicit".into())).unwrap()
+}
+
+#[test]
+fn a_game_hears_that_it_is_put_away_before_the_app_sleeps_and_of_the_return_before_it_goes_on() {
+    let dir = std::env::temp_dir().join(format!("unone-native-away-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("save.json");
+    let settings = Settings { save: Some(file.clone()), ..Default::default() };
+    let saving = LISTENER.replace("note(api, 'hide')", "note(api, 'hide') api.save.set({ticks=ticks})");
+    let (mut app, around) = (listener(&saving, settings), Around::default());
+    app.controls.shown(WINDOW);
+    for _ in 0..3 { app.advance_tick().unwrap(); }
+    assert_eq!(app.snapshot().observations.get("log"), None, "the first look is no return");
+    app.begin_tick(true).unwrap(); // One under way, as beside the drawing.
+    app.on_suspended(&around);
+    assert_eq!(app.snapshot().observations["log"], "hide@4");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), r#"{"ticks":4}"#, "written before the system may freeze the app");
+    std::thread::sleep(std::time::Duration::from_millis(120));
+    app.controls.shown(WINDOW);
+    for _ in 0..3 { app.advance_tick().unwrap(); }
+    assert_eq!(app.snapshot().observations["log"], "hide@4 show@5");
+    assert_eq!(app.snapshot().observations["ticks"], 8);
+    let away = app.snapshot().observations["away"].as_f64().unwrap();
+    assert!((0.1..5.).contains(&away), "{away}");
+    // Losing the focus is not leaving.
+    let snapshot = app.snapshot().clone();
+    app.controls.event(winit::event::WindowEvent::Focused(false), crate::controls::Sight { snapshot: &snapshot, window: Some(WINDOW) });
+    app.advance_tick().unwrap();
+    assert_eq!(app.snapshot().observations["log"], "hide@4 show@5");
+    assert!(!around.0.get());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_game_without_the_functions_gets_no_tick_as_it_is_put_away_and_a_frozen_one_hears_of_both_later() {
+    let plain = "return {start=function() end, update=function() end}";
+    let (mut app, around) = (listener(plain, Default::default()), Around::default());
+    app.advance_tick().unwrap();
+    app.on_suspended(&around);
+    app.controls.shown(WINDOW);
+    assert_eq!(app.snapshot().frame, 1);
+    let snapshot = app.snapshot().clone();
+    let input = app.controls.frame(crate::controls::Sight { snapshot: &snapshot, window: Some(WINDOW) }).unwrap();
+    assert_eq!(input.visibility, None);
+    let mut app = listener(LISTENER, Settings { freeze_simulation: true, ..Default::default() });
+    app.advance_tick().unwrap();
+    app.on_suspended(&around);
+    assert_eq!(app.snapshot().frame, 1, "a frozen game stands still");
+    app.controls.shown(WINDOW);
+    app.advance_tick().unwrap();
+    assert_eq!(app.snapshot().observations["log"], "hide@1 show@1");
+}
+
+#[test]
+fn a_minimized_window_puts_away_only_a_game_that_hears_of_it_and_no_measurement() {
+    let plain = "return {start=function() end, update=function() end}";
+    for (script, settings, away) in [
+        (LISTENER, Settings::default(), true),
+        (plain, Settings::default(), false),
+        (LISTENER, Settings { frames: 5, ..Default::default() }, false),
+    ] {
+        let mut app = listener(script, settings);
+        app.advance_tick().unwrap();
+        for _ in 0..2 { app.on_minimized(true).unwrap(); }
+        assert_eq!((app.pace.is_paused(), app.snapshot().frame), (away, if away { 2 } else { 1 }), "{script}");
+        // The app itself goes to the background: the game heard of that.
+        app.on_suspended(&Around::default());
+        assert_eq!(app.snapshot().observations.get("log").and_then(|log| log.as_str()), (script == LISTENER).then_some("hide@1"));
+    }
+}
+
+#[test]
+fn a_failure_while_the_game_is_put_away_ends_the_run_with_its_reason() {
+    let script = LISTENER.replace("note(api, 'hide')", "error('boom in onHide')");
+    let (mut app, around) = (listener(&script, Settings { error_policy: Some("strict".into()), ..Default::default() }), Around::default());
+    app.advance_tick().unwrap();
+    app.on_suspended(&around);
+    assert!(around.0.get());
+    assert!(app.error().unwrap().contains("boom in onHide"), "{:?}", app.error());
+}

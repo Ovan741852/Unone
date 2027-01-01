@@ -259,10 +259,10 @@ impl Launcher {
         false
     }
     /// See `App::on_rested`.
-    pub(crate) fn on_rested(&mut self) {
+    pub(crate) fn on_rested(&mut self, event_loop: &dyn HostLoop) {
         match &mut self.app {
-            Some(app) if self.stage == Stage::Running => app.on_rested(),
-            _ => self.on_suspended(),
+            Some(app) if self.stage == Stage::Running => app.on_rested(event_loop),
+            _ => self.on_suspended(event_loop),
         }
     }
     #[cfg(embedded)]
@@ -271,9 +271,9 @@ impl Launcher {
             app.offer_pictures();
         }
     }
-    pub(crate) fn on_suspended(&mut self) {
+    pub(crate) fn on_suspended(&mut self, event_loop: &dyn HostLoop) {
         if self.stage == Stage::Running {
-            if let Some(app) = &mut self.app { app.on_suspended(); }
+            if let Some(app) = &mut self.app { app.on_suspended(event_loop); }
             return;
         }
         // The surface is gone until the next resume; a built renderer is rebuilt then.
@@ -320,8 +320,8 @@ impl ApplicationHandler for Launcher {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         self.on_resumed(event_loop);
     }
-    fn suspended(&mut self, _: &ActiveEventLoop) {
-        self.on_rested()
+    fn suspended(&mut self, event_loop: &ActiveEventLoop) {
+        self.on_rested(event_loop)
     }
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
         self.on_window_event(event_loop, id, event)

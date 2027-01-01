@@ -4,12 +4,13 @@
  * `groups` and `audio` give the hosts that are there now; `save` keeps the save of a state. `profileWindow` is the
  * development page's own (shared/profile-window.js), null in an export.
  */
-export function createTicks({session,screen,controls,completion,profile,profileWindow=null,groups,audio,save}){
+export function createTicks({session,screen,controls,away,completion,profile,profileWindow=null,groups,audio,save}){
  let flight=null,commandMs=0;
 
  // What one tick takes from the host. The resource receipts go with a command's first tick and are acknowledged once.
  function take(first){
-  const {frame,live,consumed}=controls.take();
+  const {frame:held,live,consumed}=controls.take(),visibility=away.take();
+  const frame=visibility?{...held,visibility}:held;
   const sprites=first?screen.sprites?.leaseInput(frame,{live}):null;
   const pictures=first?groups()?.leaseInput(sprites?.frame??frame,{live}):null;
   return {input:pictures?.frame??sprites?.frame??frame,consumed,sprites:sprites?.token,pictures:pictures?.token};

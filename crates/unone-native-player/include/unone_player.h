@@ -75,6 +75,8 @@ bool unone_player_set_viewport(UnonePlayer *player, uint32_t width, uint32_t hei
                                double left, double top, double right, double bottom);
 // phase: 0 began, 1 moved, 2 ended, 3 cancelled. x, y in the view's physical pixels.
 void unone_player_touch(UnonePlayer *player, uint64_t id, uint32_t phase, double x, double y);
+// The player leaves, by rest or by suspend, and is back with resume. A game with onHide hears of it, and has saved, before the
+// first of the two returns; one with onShow hears how long the player was away before its next tick (docs/put-away.md).
 // The app goes to the background. The view's surface is let go and nothing is drawn; pictures, text and programs stay on the
 // GPU, so that the game is there at once after resume.
 void unone_player_rest(UnonePlayer *player);

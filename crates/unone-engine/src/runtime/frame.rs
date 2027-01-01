@@ -184,9 +184,25 @@ impl<'a> Frame<'a> {
         self.step_tweens();
     }
 
-    /// Runs `Game.update` (and due job schedules) under the error policy.
+    /// Tells the game that the player left or is back. Each call has the error policy of an update to itself, so that one
+    /// that fails takes neither the other nor this tick's update with it. Says how long they ran.
+    fn tell_visibility(&self) -> Result<Duration, Box<Diagnostic>> {
+        let (hide, show) = self.cells.input.borrow().visibility_calls();
+        let (told, time) = timed(|| {
+            if hide {
+                self.script.on_hide().or_else(|error| self.forgive(&error))?;
+            }
+            show.map_or(Ok(()), |away| self.script.on_show(away).or_else(|error| self.forgive(&error)))
+        });
+        told.inspect_err(|error: &Box<Diagnostic>| self.abort_work(&error.explanation))?;
+        Ok(time)
+    }
+
+    /// Runs `Game.onHide` and `Game.onShow` where they are due, then `Game.update` (and due job schedules), under the
+    /// error policy.
     fn update(&self) -> Result<Duration, Box<Diagnostic>> {
         self.open_update();
+        let told = self.tell_visibility()?;
         #[cfg(all(feature = "preview-tools", not(feature = "phase-profile")))]
         let vm_probe = if profiling::state(self.script.lua()).borrow().is_active() {
             // SAFETY: this scope ends immediately after update.call, before
@@ -207,6 +223,7 @@ impl<'a> Frame<'a> {
             }
             Ok(self.script.update())
         });
+        let script_time = told + script_time;
         #[cfg(feature = "phase-profile")]
         self.record(Phase::Script, script_time);
         #[cfg(feature = "preview-tools")]
@@ -255,12 +272,15 @@ impl<'a> Frame<'a> {
                 self.cells.errors.borrow_mut().update_returned();
                 Ok(())
             }
-            Ok(Err(error)) => {
-                let diagnostic = self.error(&error);
-                let recoverable = recoverable_update_error(&error, &diagnostic);
-                self.cells.errors.borrow_mut().recover_script_error(self.cells.frame() + 1, diagnostic, recoverable)
-            }
+            Ok(Err(error)) => self.forgive(&error),
         }
+    }
+
+    /// Goes on after what the game's script raised, where the policy says so.
+    fn forgive(&self, error: &mlua::Error) -> Result<(), Box<Diagnostic>> {
+        let diagnostic = self.error(error);
+        let recoverable = recoverable_update_error(error, &diagnostic);
+        self.cells.errors.borrow_mut().recover_script_error(self.cells.frame() + 1, diagnostic, recoverable)
     }
 
     fn step_physics(&self) -> Result<Duration, Box<Diagnostic>> {

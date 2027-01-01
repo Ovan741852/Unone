@@ -41,6 +41,7 @@ import {createScreen} from './screen.mjs';
 import {createStage} from './stage.mjs';
 import {createUiHosts} from './ui-hosts.mjs';
 import {createControls} from './controls.mjs';
+import {createAway} from './away.mjs';
 import {createTicks} from './ticks.mjs';
 import {createFrames} from './frames.mjs';
 import {watchFirstFrame} from './first-frame.mjs';
@@ -86,7 +87,8 @@ const ui=createUiHosts({canvas,layer,screen,input,redraw,onError:fail,assets:()=
 const controls=createControls({canvas,screen,ui,input,completion,onError:fail,playing:()=>playback.canPlay,unlock:()=>audio?.unlock(),
  onReport:report=>{metrics.physical_input=report;status.playerPhysicalInput=JSON.stringify(report);}});
 const persist=state=>save.write(state);
-const ticks=createTicks({session,screen,controls,completion,profile,profileWindow,groups:()=>groups,audio:()=>audio,save:persist});
+const away=createAway({listens:()=>session.report()?.visibility_hooks===true,lastTick:()=>{lastTick().catch(fail);}});
+const ticks=createTicks({session,screen,controls,away,completion,profile,profileWindow,groups:()=>groups,audio:()=>audio,save:persist});
 const playback=createPlaybackLifecycle({
  visible:!document.hidden,
  setMode:mode=>scheduler.setMode(mode),
@@ -98,6 +100,7 @@ const playback=createPlaybackLifecycle({
   // The engine neither invents network packets nor disconnects the room.
   window.dispatchEvent(new CustomEvent('unone-playback-change',{detail:{active}}));
  },
+ setAway:away.set,
  refreshViewport:stage.changed,
 });
 const run=()=>({droppedSteps:clock.dropped,paused:frozen,backend:session.kind??null});
@@ -138,6 +141,11 @@ function closeParts(){
  session.close();
 }
 
+/** The game hears that it is put away while it still can run. The picture of this tick is the one the player comes back to. */
+async function lastTick(){
+ await ticks.settled();
+ if(away.leaving&&!frozen&&screen.canDraw&&!stopped.signal.aborted)await ticks.run(true);
+}
 async function setPaused(value){
  frozen=value;playback.setFrozen(value);
  if(value){await ticks.settled();session.snap();}
@@ -172,7 +180,7 @@ async function restart(){
  const preparation=await images.prepareScene(project.scene);
  ensureStarting();assertRequiredImagePreparation(plan,preparation);
  await load(project,await projectData(project));
- controls.restart();controls.activate();controls.setPaused(!playback.canPlay);
+ away.reset();controls.restart();controls.activate();controls.setPaused(!playback.canPlay);
  audio?.reset();audio?.sync(session.snapshot.world);
  scheduler.resetClock();frames.draw();persist(session.snapshot);
  await setPaused(wasPaused);

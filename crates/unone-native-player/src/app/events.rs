@@ -9,7 +9,7 @@ use winit::{
 };
 
 use super::{App, Display, display::Resting, sight};
-use crate::{R, application, host::{HostLoop, SharedWindow, window_attributes}, keep_awake, render::Renderer};
+use crate::{R, application, host::{HostLoop, SharedWindow, window_attributes}, keep_awake, render::Renderer, settings::tool_run};
 
 impl App {
     /// True when the pictures of before are still there, the host's among them.
@@ -42,8 +42,8 @@ impl App {
     }
 
     /// The app went to the background, and its window may go: what takes long to make again stays on the GPU.
-    pub(crate) fn on_rested(&mut self) {
-        if let Some(display) = self.leave_display() {
+    pub(crate) fn on_rested(&mut self, event_loop: &dyn HostLoop) {
+        if let Some(display) = self.leave_display(event_loop) {
             self.resting = Some(display.rest());
         }
     }
@@ -55,16 +55,42 @@ impl App {
     }
 
     /// The game is out of sight for longer, or the memory is needed: nothing of it stays on the GPU.
-    pub(crate) fn on_suspended(&mut self) {
-        self.leave_display();
+    pub(crate) fn on_suspended(&mut self, event_loop: &dyn HostLoop) {
+        self.leave_display(event_loop);
         self.resting = None;
     }
 
-    fn leave_display(&mut self) -> Option<Display> {
+    /// None as well when the game failed as it heard of it, which ends the run.
+    fn leave_display(&mut self, event_loop: &dyn HostLoop) -> Option<Display> {
+        let told = self.put_away();
+        let display = self.display.take();
+        told.map_or_else(|error| { self.fail(error, event_loop); None }, |()| display)
+    }
+
+    /// The game and its sound stand still until the player is back.
+    fn put_away(&mut self) -> R<()> {
+        let told = self.error.is_some() || self.pace.is_paused();
         self.controls.hidden(sight(&self.game, &self.display));
         self.pace.pause();
         self.audio.pause();
-        self.display.take()
+        if told {
+            return Ok(());
+        }
+        let (window, renderer) = self.display.as_mut().map(|display| (display.view(), &mut display.renderer)).unzip();
+        self.game.put_away(&mut self.controls, window, renderer, &self.settings)
+    }
+
+    /// A minimized window puts a game away that hears of it. Any other plays on, and so does a measurement.
+    pub(super) fn on_minimized(&mut self, minimized: bool) -> R<()> {
+        if minimized && self.game.hears_of_leaving() && !tool_run(&self.settings) {
+            return self.put_away();
+        }
+        if !minimized && self.pace.is_paused() && let Some(display) = &self.display {
+            self.controls.shown(display.view());
+            self.audio.resume();
+            self.pace.resume();
+        }
+        Ok(())
     }
 
     pub(crate) fn on_window_event(&mut self, event_loop: &dyn HostLoop, id: WindowId, event: WindowEvent) {
@@ -119,7 +145,8 @@ impl App {
         if let (Some(shaped), Some(display)) = (shaped, &self.display) {
             display.keep_shape(shaped.aspect_ratio(), size);
         }
-        if let Err(error) = self.game.set_viewport(size.width, size.height) {
+        let told = self.on_minimized(size.width == 0 || size.height == 0);
+        if let Err(error) = told.and_then(|()| self.game.set_viewport(size.width, size.height)) {
             self.fail(error, event_loop);
             return;
         }
@@ -139,8 +166,8 @@ impl ApplicationHandler for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         self.on_resumed(event_loop);
     }
-    fn suspended(&mut self, _: &ActiveEventLoop) {
-        self.on_rested()
+    fn suspended(&mut self, event_loop: &ActiveEventLoop) {
+        self.on_rested(event_loop)
     }
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
         self.on_window_event(event_loop, id, event)

@@ -18,7 +18,9 @@ the same engine `std::time::Instant` source. Live retains no session tape, only
 the current transaction's last 32 samples for failure diagnostics.
 
 Tags must be nonblank UTF-8 strings of at most 128 bytes. Sampling is legal only
-inside start/update/onReload, including synchronous helpers invoked there.
+inside start/update/onHide/onShow/onReload, including synchronous helpers invoked
+there. How long the player was away needs no clock: `Game.onShow` is told
+([put-away.md](put-away.md)).
 Background jobs do not receive this capability. `os.clock/time/date` stay blocked.
 
 ## Recording and replay

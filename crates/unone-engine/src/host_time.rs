@@ -203,7 +203,7 @@ impl HostTime {
             return self.fail(&error);
         }
         let Some(active) = &self.active else {
-            return self.fail("HOST_TIME_PHASE: sample requires start/update/onReload");
+            return self.fail("HOST_TIME_PHASE: sample requires start/update/onHide/onShow/onReload");
         };
         if active.reads >= MAX_SAMPLES {
             return self.fail("HOST_TIME_LIMIT: transaction read capacity reached");

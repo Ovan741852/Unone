@@ -72,9 +72,9 @@ function fakeThree(canvas,lost){
  * Starts the player. `world()` gives the world the next tick publishes; `picture(url)` loads a picture (a promise);
  * `draw(frame, renderer)` is the world renderer's answer. `modules` replaces what main.js imports, by specifier: an object,
  * or a function of the fixture's own. `files` are the page's files (a value, or a function that answers the request) and
- * `early` those that index.html asked for; `elements` adds to what its page has, by selector; `answer(command, page)` is the runtime's own answer to a command.
+ * `early` those that index.html asked for; `listens`: the game has Game.onHide or Game.onShow; `elements` adds to what its page has, by selector; `answer(command, page)` is the runtime's own answer to a command.
  */
-export async function openPlayer({world,picture=async()=>({naturalWidth:8,naturalHeight:8,width:8,height:8}),draw=()=>DRAW_COMPLETED,assets=[],presentation={},project={},source=null,uiUploadBudgetMs=1000,renderer:extend=()=>({}),plan=null,onError=()=>{},
+export async function openPlayer({world,picture=async()=>({naturalWidth:8,naturalHeight:8,width:8,height:8}),draw=()=>DRAW_COMPLETED,assets=[],presentation={},project={},source=null,uiUploadBudgetMs=1000,listens=false,renderer:extend=()=>({}),plan=null,onError=()=>{},
  modules:replaced={},files:given={},early=null,search='',metas=[],storage={getItem:()=>null,setItem(){}},answer=()=>undefined,elements={}}){
  const time=createTime(),page={time,renderers:[],requests:[],commands:[],steps:[],ended:[],actions:[],inputs:[],ticks:0,errors:[],info:[]};
  const window=new Element(page,'window'),document=new Element(page,'document');page.window=window;page.document=document;
@@ -102,7 +102,7 @@ export async function openPlayer({world,picture=async()=>({naturalWidth:8,natura
 
  // The runtime: each tick publishes the world the test wants now.
  let frame=0;const publish=()=>({world:{entities:{},...structuredClone(world(page)),frame:++frame},...(plan&&frame===1?{sprite_resource_plan:structuredClone(plan)}:{})});
- const backend={kind:'main',report:()=>({execute_ms:0,pack_ms:0}),memory:batch=>page.bytes?.(batch),close(){page.closed=true;page.ended.push('runtime');},
+ const backend={kind:'main',report:()=>({execute_ms:0,pack_ms:0,visibility_hooks:listens}),memory:batch=>page.bytes?.(batch),close(){page.closed=true;page.ended.push('runtime');},
   async request(command){page.requests.push(command.kind);page.commands.push(command);
    const own=answer(command,page);if(own!==undefined)return own;
    if(command.kind==='tick'){page.ticks++;page.actions.push(...Object.keys(command.input.actions??{}));page.inputs.push(command.input);}

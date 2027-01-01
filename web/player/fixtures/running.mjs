@@ -26,7 +26,7 @@ export async function openLoop({backend,renderer,ui,cursor,profiler=null,control
  const screen={renderer,canvas:{width:1,height:1},sprites:null,canDraw:true,submit:(snap,draw)=>reader.submit(snap,frame=>draw(renderer,frame))};
  const profile=createPlayerProfile(profiler),save=createSaveSlot('k',()=>saved);
  await save.read();
- const ticks=createTicks({session,screen,controls,completion,profile,groups:()=>null,audio:()=>null,save:state=>save.write(state)});
+ const ticks=createTicks({session,screen,controls,away:{take:()=>null},completion,profile,groups:()=>null,audio:()=>null,save:state=>save.write(state)});
  const hosts={hits:{commit(){}},tree:{report:()=>({}),assetDiagnostics:()=>null},draw:(...args)=>ui.draw(...args),cursor:{report:()=>({}),...cursor}};
  const playback={canDraw:true,needsFrame:false,generation:0,presented(){}};
  const frames=createFrames({screen,session,ui:hosts,controls,completion,playback,profile,paused:()=>false,stats:()=>({})});

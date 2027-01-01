@@ -215,7 +215,7 @@ impl EmbeddedPlayer {
     }
     /// The app went to the background: the view's surface goes, and the game is there at once when it comes back.
     pub fn rest(&mut self) {
-        self.launcher.on_rested();
+        self.with(|launcher, run| launcher.on_rested(run));
     }
     /// At rest, when the system is about to stop the app: from now on it may take the game's pictures if it needs their memory.
     pub fn offer_pictures(&mut self) {
@@ -223,7 +223,7 @@ impl EmbeddedPlayer {
     }
     /// Something else is in front of the game: everything it has on the GPU goes, the game itself is kept.
     pub fn suspend(&mut self) {
-        self.launcher.on_suspended();
+        self.with(|launcher, run| launcher.on_suspended(run));
     }
     /// True when the pictures of before are still there, the host's among them.
     pub fn resume(&mut self) -> bool {

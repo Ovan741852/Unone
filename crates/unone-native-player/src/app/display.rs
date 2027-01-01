@@ -53,6 +53,12 @@ impl Display {
         physical::View::of(&self.window)
     }
 
+    /// How long the last drawing waited for the screen, which is not work.
+    pub(super) fn waited(&self) -> Duration {
+        let phases = self.renderer.cpu_phases();
+        Duration::from_secs_f64(phases.filter(|(name, _)| *name == "acquire").map(|(_, ms)| ms / 1000.).sum())
+    }
+
     /// Holds the window to the shape of its game, following the side the user
     /// dragged to `size` (a height-only drag sets the width); the corrected
     /// size arrives as another Resized.

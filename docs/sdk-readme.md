@@ -264,6 +264,9 @@ For demand-sampled elapsed time and bounded deterministic record/replay, read
 ordinary long sessions should use live mode, and SDK recordings capture every
 ordered read before replaying it without resampling.
 
+To pause, save or pay for the time away when the player switches to another tab or
+app, give the game `onHide` and `onShow`: [when the player leaves and returns](docs/put-away.md).
+
 
 Projected material snapshots optionally support `alpha_compare="greater"`;
 omission/"greater_equal" retain legacy cutout equality and serialized payloads.

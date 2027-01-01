@@ -175,6 +175,12 @@ pub extern "C" fn unone_web_luau_heap_bytes() -> f64 {
     RUNTIME.with(|runtime| runtime.borrow().as_ref().map_or(-1.0, |runtime| runtime.script_heap().bytes() as f64))
 }
 
+/// 1 when the game has `onHide` or `onShow`: only then does the page tell it that the player leaves and returns.
+#[unsafe(no_mangle)]
+pub extern "C" fn unone_web_visibility_hooks() -> i32 {
+    RUNTIME.with(|runtime| runtime.borrow().as_ref().is_some_and(EngineRuntime::has_visibility_hooks).into())
+}
+
 /// Does a small part of the scripts' garbage collection; 1 while there is more to do. For the time between two ticks.
 #[unsafe(no_mangle)]
 pub extern "C" fn unone_web_collect_a_little() -> i32 {

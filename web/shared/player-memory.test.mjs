@@ -57,7 +57,7 @@ test('an owner the host did not report is null, never zero or a guess',()=>{
  assert.equal(byId(playerMemorySnapshot({backend:{wasm_linear_bytes:-1,luau_heap_bytes:Number.NaN}}))['wasm.linear_memory'].bytes,null);
 });
 
-test('runtime core reads the Luau heap without collecting, and null without the export',async()=>{
+test('runtime core reads the Luau heap without collecting and whether the game listens, and nothing without the export',async()=>{
  const encoder=new TextEncoder();let length=0,reads=0;
  const module={HEAPU8:new Uint8Array(65536),_unone_web_alloc:()=>0,_unone_web_observation_ptr:()=>4096,_unone_web_observation_len:()=>length};
  const publish=()=>{const bytes=encoder.encode(JSON.stringify({world:{frame:0,instances3d:{}}}));module.HEAPU8.set(bytes,4096);length=bytes.length;return 0;};
@@ -69,6 +69,10 @@ test('runtime core reads the Luau heap without collecting, and null without the 
  module._unone_web_luau_heap_bytes=()=>-1;
  assert.equal(core.memory().luau_heap_bytes,null,'no runtime loaded');
  assert.equal(reads,1);
+ // So with Game.onHide and Game.onShow: an older runtime refuses a frame that tells of them.
+ assert.equal(core.listens(),false);
+ module._unone_web_visibility_hooks=()=>1;assert.equal(core.listens(),true);
+ module._unone_web_visibility_hooks=()=>0;assert.equal(core.listens(),false);
 });
 
 test('audio reports decoded PCM bytes, or null when a buffer hides its size',async()=>{

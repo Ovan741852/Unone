@@ -36,6 +36,33 @@ pub struct InputFrame {
     /// Buttons arrive as actions: Gamepad_A for any pad, Gamepad1_A for slot 1.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub gamepads: Vec<GamepadInput>,
+    /// The player put the game away, or looks at it again, since the last tick (docs/put-away.md).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visibility: Option<Visibility>,
+}
+
+/// What `Game.onHide` and `Game.onShow` hear. Consumed once by a successful tick, like host data.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "dev-tools", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Visibility {
+    /// The game is put away: the tab or the app is no longer in front.
+    Hide,
+    /// The player is back, after `away` real seconds.
+    Show { away: f64 },
+}
+
+impl Visibility {
+    fn validate(self) -> Result<(), Box<crate::Diagnostic>> {
+        match self {
+            Self::Show { away } if !away.is_finite() || away < 0.0 => Err(Box::new(crate::Diagnostic::error(
+                "INPUT_FRAME_INVALID",
+                "Invalid time away",
+                "visibility.show.away is how many real seconds the player was gone: a finite number, 0 or more",
+            ))),
+            _ => Ok(()),
+        }
+    }
 }
 
 /// Gamepad buttons in the W3C standard order; each becomes the actions
@@ -192,6 +219,7 @@ impl InputFrame {
                 "host_data accepts at most 16 channels (1-128 bytes, no control characters), each one JSON text of at most 262144 bytes",
             )));
         }
+        self.visibility.map_or(Ok(()), Visibility::validate)?;
         GamepadInput::validate(&self.gamepads)
             .map_err(|e| Box::new(crate::Diagnostic::error("INPUT_GAMEPAD_INVALID", "Invalid gamepad input", e)))?;
         if self.actions.keys().any(|action| action.trim().is_empty()) {

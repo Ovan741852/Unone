@@ -231,7 +231,7 @@ pub use checks::{
 };
 pub use input::{
     GAMEPAD_BUTTONS, GAMEPAD_SLOTS, GamepadInput, HOST_DATA_MAX_BYTES, HOST_DATA_MAX_CHANNELS, InputFrame, PointerInput, SliderInteraction,
-    SliderPhase, TextInputInteraction, TextInputPhase, valid_host_data_channel,
+    SliderPhase, TextInputInteraction, TextInputPhase, Visibility, valid_host_data_channel,
 };
 
 /// The project's import pipeline declarations (docs/import-pipeline.md).

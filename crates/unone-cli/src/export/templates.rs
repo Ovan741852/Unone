@@ -110,6 +110,7 @@ pub(crate) const KTX2_FILES: &[&str] = &[
 
 pub(crate) const WEB_FILES: &[&str] = &[
     "player/main.js",
+    "player/away.mjs",
     "player/content.mjs",
     "player/controls.mjs",
     "player/first-frame.mjs",

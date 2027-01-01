@@ -59,7 +59,7 @@ async function openBackend({kind,url,timeoutMs=30000,firstAnswerMs=timeoutMs,job
    metrics=data.metrics??metrics;current=null;clearTimeout(request.timer);request.resolve(value);
   };
  }else core=createRuntimeCore(await loadRuntime(url),{url,readDeferredSource,jobPolicy,device,spatialBackend,requirePhysicalViewport,observationDigest,packEntityPoses:true,packParticles:'records',observationKeys,...(profiler?{profile:true}:{})});
- async function dispatch(command,event=null,after=null){if(closed)throw Error('RUNTIME_CLOSED');if(core){const at=performance.now();if(event)profiler.span(event,'queue_wait',event.start_ms,at);let value;try{value=await core.execute(command);}finally{if(event)coreSpans(event,at,profiler.now());}metrics={backend:'main',jobs:core.report(),viewport:core.report().viewport,execute_ms:performance.now()-at,...core.memory()};return value;}
+ async function dispatch(command,event=null,after=null){if(closed)throw Error('RUNTIME_CLOSED');if(core){const at=performance.now();if(event)profiler.span(event,'queue_wait',event.start_ms,at);let value;try{value=await core.execute(command);}finally{if(event)coreSpans(event,at,profiler.now());}metrics={backend:'main',jobs:core.report(),viewport:core.report().viewport,execute_ms:performance.now()-at,visibility_hooks:core.listens(),...core.memory()};return value;}
   return new Promise((resolve,reject)=>{
    const id=++serial,recycled=receiver.takeRecycled();
    const timer=setTimeout(()=>shutdown(Error('WORKER_REQUEST_TIMEOUT')),command.kind==='init'?firstAnswerMs:timeoutMs);

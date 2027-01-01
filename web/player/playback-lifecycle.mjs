@@ -14,10 +14,12 @@ export function createPictureWait({now=()=>performance.now(), limitMs=1000}={}) 
 // A surface may disappear without ending the game. The scheduler owns time,
 // the renderer owns the GPU, and only this controller combines the reasons
 // why a live session cannot advance. Startup owns its own first-frame gate.
-export function createPlaybackLifecycle({visible=true, setMode, setInteractive, refreshViewport, now}) {
+// `setAway` hears when the player puts the game away and when they are back: a hidden or cached page and the host's own
+// pause. A lost surface and a developer's pause stop the clock too, but the player is still there.
+export function createPlaybackLifecycle({visible=true, setMode, setInteractive, setAway=()=>{}, refreshViewport, now}) {
   let started=false, disposed=false, cached=false, available=true;
   let hostPaused=false, frozen=false, needsFrame=!visible, generation=0;
-  let mode=null;
+  let mode=null, away=false;
   const wait=createPictureWait({now});
 
   function reconcile() {
@@ -34,6 +36,14 @@ export function createPlaybackLifecycle({visible=true, setMode, setInteractive, 
     if (next==='play') setInteractive(true,before===null);
   }
 
+  const isAway=()=>!visible || cached || hostPaused;
+  // Leaving is told once the clock stopped, and a return before it can run again.
+  function change(apply) {
+    const tell=()=>{ if (started && !disposed && away!==isAway()) setAway(away=!away); };
+    if (!isAway()) tell();
+    apply();
+    if (isAway()) tell();
+  }
   function invalidate() {
     generation++;
     needsFrame=true;
@@ -50,19 +60,20 @@ export function createPlaybackLifecycle({visible=true, setMode, setInteractive, 
     start() {
       if (disposed || started) return;
       started=true;
+      away=isAway(); // Who opens a game where nobody looks has not left it.
       reconcile();
     },
-    setHostPaused(value) { hostPaused=value; reconcile(); },
+    setHostPaused(value) { hostPaused=value; change(reconcile); },
     setFrozen(value) { frozen=value; reconcile(); },
     setVisible(value) {
       if (disposed || value===visible) return;
       visible=value;
-      if (!visible) invalidate(); else reveal();
+      change(visible ? reveal : invalidate);
     },
     setCached(value) {
       if (disposed || value===cached) return;
       cached=value;
-      if (cached) invalidate(); else reveal();
+      change(cached ? invalidate : reveal);
     },
     setSurfaceAvailable(value) {
       if (disposed || value===available) return;

@@ -236,7 +236,7 @@ pub(crate) fn guides() -> impl Iterator<Item = (&'static str, &'static str)> {
     authoring_files().into_iter().filter(|(path, _)| path.starts_with("docs/") && path.ends_with(".md"))
 }
 
-fn authoring_files() -> [(&'static str, &'static str); 86] {
+fn authoring_files() -> [(&'static str, &'static str); 87] {
     [
         ("README.md", include_str!("../../../../docs/sdk-readme.md")),
         ("docs/script-modules.md", include_str!("../../../../docs/script-modules.md")),
@@ -266,6 +266,7 @@ fn authoring_files() -> [(&'static str, &'static str); 86] {
         ("docs/projected-raster.md", include_str!("../../../../docs/projected-raster.md")),
         ("docs/projected-frame.md", include_str!("../../../../docs/projected-frame.md")),
         ("docs/host-time.md", include_str!("../../../../docs/host-time.md")),
+        ("docs/put-away.md", include_str!("../../../../docs/put-away.md")),
         ("docs/texture-cache.md", include_str!("../../../../docs/texture-cache.md")),
         ("docs/ui-preview-fixtures.md", include_str!("../../../../docs/ui-preview-fixtures.md")),
         ("docs/ui-cursor.md", include_str!("../../../../docs/ui-cursor.md")),

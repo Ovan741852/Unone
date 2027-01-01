@@ -47,7 +47,7 @@ onmessage=async({data})=>{
   const at=performance.now(),packets=[];let pack=0,packed=at;
   for(const one of batch?command.ticks:[command]){const value=await core.execute(batch?{...one,kind:'tick'}:one),done=performance.now();packets.push(transfer.encode(SETS.has(one.kind)?null:value,core.module.HEAPU8.buffer));packed=performance.now();pack+=packed-done;}
   const executed=packed-pack;
-  postMessage({id,ok:true,...(batch?{packets}:{packet:packets[0]}),metrics:{backend:'worker',jobs:core.report(),viewport:core.report().viewport,execute_ms:executed-at,pack_ms:pack,...core.memory(),transfer:transfer.report(),...profiled({received_ms:received,executed_ms:executed,packed_ms:packed})}},packets.flatMap(packetBuffers));
+  postMessage({id,ok:true,...(batch?{packets}:{packet:packets[0]}),metrics:{backend:'worker',jobs:core.report(),viewport:core.report().viewport,execute_ms:executed-at,pack_ms:pack,visibility_hooks:core.listens(),...core.memory(),transfer:transfer.report(),...profiled({received_ms:received,executed_ms:executed,packed_ms:packed})}},packets.flatMap(packetBuffers));
  }catch(error){postMessage({id,ok:false,error:String(error.message??error),...profiled({received_ms:received,failed_ms:profile?performance.now():0})});}
  finally{commands--;collect();}
 };

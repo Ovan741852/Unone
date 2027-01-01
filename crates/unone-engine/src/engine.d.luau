@@ -1354,6 +1354,11 @@ export type Game = {
     update: (api: EngineApi, dt: number) -> (),
     -- Called on a successful hot reload with the candidate API; may update the world.
     onReload: ((api: EngineApi) -> ())?,
+    -- The player put the game away (another tab or app is in front), and is back after `away` real
+    -- seconds (docs/put-away.md). Always in pairs and in this order, each before its tick's update.
+    -- No tick follows the one of onHide until the player is back; a game that starts hears neither.
+    onHide: ((api: EngineApi) -> ())?,
+    onShow: ((api: EngineApi, away: number) -> ())?,
     -- Rollback checkpoints (docs/rollback.md): both or neither. saveState returns
     -- the Luau state update reads as plain data; loadState takes it back.
     saveState: ((api: EngineApi) -> ObservationValue)?,

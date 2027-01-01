@@ -632,7 +632,8 @@ without WebGL.
 
 During play, a context loss suspends simulation and audio. The player redraws the
 current snapshot after restoration and resumes after the world, UI and cursor all
-complete a draw, respecting a separate host pause. A picture that failed to load does
+complete a draw, respecting a separate host pause. A game with `Game.onHide` or `Game.onShow` hears of a hidden page
+and of that pause, not of a lost context: see [When the player leaves and returns](put-away.md). A picture that failed to load does
 not hold the game back, and one that is only late holds it for a second at most. Persisted page transitions keep
 the VM alive. Leaving the page permanently releases the WebGL surface after disposal.
 The renderer invalidates the current frame as soon as it sees a lost context, even

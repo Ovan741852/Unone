@@ -14,7 +14,7 @@ pub(super) fn descriptors() -> Vec<ApiDescriptor> {
         vec![parameter("tag", "string", "1..128 nonblank UTF-8 bytes; exact ordered replay label")],
         "number",
         vec!["Live reads a monotonic source per call; record also appends bounded tape; replay advances only the matching recorded sample"],
-        "Only start/update/onReload. Absent project.host_time is disabled. Timestamps are floor elapsed milliseconds in 0..2^53-1, no wrap; floor is not a resolution guarantee. Faults require full runtime load.",
+        "Only start/update/onHide/onShow/onReload. Absent project.host_time is disabled. Timestamps are floor elapsed milliseconds in 0..2^53-1, no wrap; floor is not a resolution guarantee. Faults require full runtime load.",
         vec![
             "HOST_TIME_DISABLED",
             "HOST_TIME_REPLAY_MISMATCH",

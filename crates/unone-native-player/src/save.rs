@@ -174,6 +174,11 @@ impl SaveFile {
         Ok(())
     }
 
+    /// Waits until the last change is on disk.
+    pub(crate) fn settle(&self) -> Result<(), String> {
+        self.writer.as_ref().map_or(Ok(()), Writer::settle)
+    }
+
     /// Told once the last change is on disk.
     pub(crate) fn report(&self) -> Value {
         let failure = self.writer.as_ref().and_then(|writer| writer.settle().err());

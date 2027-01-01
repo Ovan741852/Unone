@@ -332,6 +332,7 @@ impl HostInputState {
                 && frame.ui_sliders.is_empty()
                 && frame.ui_text_inputs.is_empty()
                 && frame.host_data.is_empty()
+                && frame.visibility.is_none()
             {
                 self.queued = None;
             }

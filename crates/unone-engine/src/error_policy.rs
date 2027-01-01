@@ -92,7 +92,7 @@ impl ErrorPolicy {
     }
 }
 
-/// One `Game.update` error the runtime recovered from.
+/// One error of `Game.update` (or `onHide`, `onShow`) the runtime recovered from.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ScriptErrorRecord {
     /// Simulation frame the failed update produced (the snapshot's `frame`).
@@ -115,7 +115,7 @@ pub struct RecoveredErrors {
     pub ui_repairs: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_ui_repair: Option<crate::UiRepair>,
-    /// Ticks whose `Game.update` failed and was skipped.
+    /// Ticks whose `Game.update` failed and was skipped, and failed calls of `Game.onHide` and `Game.onShow`.
     pub script_errors: u64,
     /// Failed ticks in a row, reset by a tick whose update returns.
     pub consecutive_script_errors: u32,

@@ -32,6 +32,7 @@ pub(super) struct Script {
     lua: Lua,
     api: Table,
     update: Function,
+    visibility: VisibilityHooks,
     state_hooks: Option<(Function, Function)>,
     heap: ScriptHeap,
     #[cfg(feature = "dev-tools")]
@@ -42,8 +43,16 @@ pub(super) struct Script {
 struct Game {
     start: Function,
     update: Function,
+    visibility: VisibilityHooks,
     /// Game.saveState and Game.loadState, when the game defines them.
     state_hooks: Option<(Function, Function)>,
+}
+
+/// Game.onHide and Game.onShow (docs/put-away.md), each when the game defines it.
+#[derive(Default)]
+struct VisibilityHooks {
+    hide: Option<Function>,
+    show: Option<Function>,
 }
 
 /// Watches a call until it drops.
@@ -73,6 +82,7 @@ impl Script {
             lua,
             api,
             update,
+            visibility: Default::default(),
             state_hooks: None,
             #[cfg(feature = "dev-tools")]
             limit: script_watchdog::limit(config),
@@ -100,7 +110,7 @@ impl Script {
         })
         .map_err(|error| Box::new(script_diagnostic(paths, error.to_string())))?;
         startup.luau_heap_after_start_bytes = self.heap.bytes();
-        (self.update, self.state_hooks) = (game.update, game.state_hooks);
+        (self.update, self.visibility, self.state_hooks) = (game.update, game.visibility, game.state_hooks);
         Ok(())
     }
 
@@ -132,6 +142,24 @@ impl Script {
     /// callbacks that run before it.
     pub(super) fn update(&self) -> mlua::Result<()> {
         self.heap.in_tick(|| self.update.call((self.api.clone(), FIXED_DT)))
+    }
+
+    pub(super) fn has_visibility_hooks(&self) -> bool {
+        self.visibility.hide.is_some() || self.visibility.show.is_some()
+    }
+
+    /// `Game.onHide(api)`, when the game has it.
+    pub(super) fn on_hide(&self) -> mlua::Result<()> {
+        let Some(hide) = &self.visibility.hide else { return Ok(()) };
+        let _watch = self.watch("Game.onHide");
+        self.heap.in_tick(|| hide.call(self.api.clone()))
+    }
+
+    /// `Game.onShow(api, away)`, when the game has it.
+    pub(super) fn on_show(&self, away: f64) -> mlua::Result<()> {
+        let Some(show) = &self.visibility.show else { return Ok(()) };
+        let _watch = self.watch("Game.onShow");
+        self.heap.in_tick(|| show.call((self.api.clone(), away)))
     }
 
     pub(super) fn has_state_hooks(&self) -> bool {
@@ -199,7 +227,7 @@ impl Candidate {
     /// Binds the Engine API to `cells` and runs `Game.onReload` against them.
     pub(super) fn enter(self, cells: &ApiState, systems: &SystemSettings, paths: &ProjectPaths) -> Result<Script, Box<Diagnostic>> {
         let failed = |message: String| Box::new(script_diagnostic(paths, message));
-        let Self { lua, game: Game { update, state_hooks, .. }, on_reload, limit } = self;
+        let Self { lua, game: Game { update, visibility, state_hooks, .. }, on_reload, limit } = self;
         let api = bind(&lua, cells, systems)?;
         let time = host_time::TimeScope::begin(&cells.host_time, "reload", cells.frame()).map_err(failed)?;
         if let Some(on_reload) = on_reload {
@@ -207,7 +235,7 @@ impl Candidate {
             on_reload.call::<()>(api.clone()).map_err(|error| failed(error.to_string()))?;
         }
         time.commit().map_err(failed)?;
-        Ok(Script { heap: ScriptHeap::of(&lua), lua, api, update, state_hooks, limit })
+        Ok(Script { heap: ScriptHeap::of(&lua), lua, api, update, visibility, state_hooks, limit })
     }
 }
 
@@ -244,21 +272,48 @@ impl Game {
         #[cfg(feature = "dev-tools")]
         super::replay_adapter::publish(lua, table).map_err(|e| Box::new(script_diagnostic(paths, e.to_string())))?;
         let entrypoint = |name: &str| table.get::<Function>(name).map_err(|err| Box::new(script_diagnostic(paths, err.to_string())));
-        Ok(Self { update: entrypoint("update")?, start: entrypoint("start")?, state_hooks: state_hooks(table)? })
+        Ok(Self {
+            update: entrypoint("update")?,
+            start: entrypoint("start")?,
+            visibility: visibility_hooks(table)?,
+            state_hooks: state_hooks(table)?,
+        })
     }
+}
+
+/// An optional function of the Game table; `refuse` says what is wrong when it is something else.
+fn hook(table: &Table, name: &str, refuse: impl FnOnce(&str) -> Diagnostic) -> Result<Option<Function>, Box<Diagnostic>> {
+    match table.get::<Value>(name) {
+        Ok(Value::Function(function)) => Ok(Some(function)),
+        Ok(Value::Nil) | Err(_) => Ok(None),
+        Ok(other) => Err(Box::new(refuse(other.type_name()))),
+    }
+}
+
+fn visibility_hooks(table: &Table) -> Result<VisibilityHooks, Box<Diagnostic>> {
+    let hook = |name: &str| {
+        hook(table, name, |kind| {
+            Diagnostic::error(
+                "GAME_HOOK_INVALID",
+                "A game hook must be a function",
+                format!("Game.{name} is a {kind}; define it as a function, or leave it out."),
+            )
+        })
+    };
+    Ok(VisibilityHooks { hide: hook("onHide")?, show: hook("onShow")? })
 }
 
 /// Game.saveState and Game.loadState (rollback checkpoints, docs/rollback.md):
 /// both or neither, since a restore hands back what the save returned.
 fn state_hooks(table: &Table) -> Result<Option<(Function, Function)>, Box<Diagnostic>> {
-    let hook = |name: &str| match table.get::<Value>(name) {
-        Ok(Value::Function(function)) => Ok(Some(function)),
-        Ok(Value::Nil) | Err(_) => Ok(None),
-        Ok(other) => Err(Box::new(Diagnostic::error(
-            "GAME_STATE_HOOKS_INCOMPLETE",
-            "Game state hooks must be functions",
-            format!("Game.{name} is a {}; define it as a function, or leave both hooks out.", other.type_name()),
-        ))),
+    let hook = |name: &str| {
+        hook(table, name, |kind| {
+            Diagnostic::error(
+                "GAME_STATE_HOOKS_INCOMPLETE",
+                "Game state hooks must be functions",
+                format!("Game.{name} is a {kind}; define it as a function, or leave both hooks out."),
+            )
+        })
     };
     let (save, load) = (hook("saveState")?, hook("loadState")?);
     match (save, load) {
@@ -276,7 +331,7 @@ fn state_hooks(table: &Table) -> Result<Option<(Function, Function)>, Box<Diagno
 /// `Game.on_reload` would never run and never fail. Other helper keys on the
 /// Game table remain allowed.
 fn reject_misspelled_hooks(table: &Table) -> Result<(), Box<Diagnostic>> {
-    const HOOKS: [&str; 6] = ["start", "update", "onReload", "replay", "saveState", "loadState"];
+    const HOOKS: [&str; 8] = ["start", "update", "onHide", "onShow", "onReload", "replay", "saveState", "loadState"];
     for pair in table.pairs::<Value, Value>() {
         let Ok((Value::String(key), _)) = pair else { continue };
         let Ok(key) = key.to_str() else { continue };

@@ -27,7 +27,7 @@ use requests::unone_web_jobs_binary;
 #[cfg(test)]
 use requests::{
     unone_web_host_time_request, unone_web_image_groups_request, unone_web_luau_heap_bytes, unone_web_profile_marks_request,
-    unone_web_profile_marks_revision,
+    unone_web_profile_marks_revision, unone_web_visibility_hooks,
 };
 #[cfg(test)]
 use staging::unone_web_alloc;
@@ -1018,6 +1018,32 @@ fn luau_heap_abi_reads_the_vm_without_collecting_or_ticking() {
     assert!(unone_web_luau_heap_bytes() > loaded + 20000.0 * 16.0, "tables the game keeps show up");
     unone_web_unload_project();
     assert_eq!(unone_web_luau_heap_bytes(), -1.0);
+}
+
+#[cfg(test)]
+#[test]
+fn a_game_says_whether_it_hears_that_the_player_leaves_and_one_input_frame_tells_it() {
+    let load = |hooks: &str| {
+        let script = format!(
+            "local log={{}} return {{start=function()end,update=function(api) api.observation.set('log',table.concat(log,' ')) end{hooks}}}"
+        );
+        let payload =
+            serde_json::to_vec(&serde_json::json!({"config":{"name":"away","entry_script":"main.luau"},"script":script})).unwrap();
+        assert_eq!(unsafe { unone_web_load_project(payload.as_ptr(), payload.len(), 42) }, 0);
+    };
+    assert_eq!(unone_web_visibility_hooks(), 0, "no runtime");
+    load("");
+    assert_eq!(unone_web_visibility_hooks(), 0);
+    load(",onShow=function(_,away) table.insert(log,'show '..away) end,onHide=function() table.insert(log,'hide') end");
+    assert_eq!(unone_web_visibility_hooks(), 1);
+    let frame = br#"{"visibility":{"show":{"away":2.5}}}"#;
+    assert_eq!(unsafe { unone_web_set_input_frame(frame.as_ptr(), frame.len()) }, 0);
+    for _ in 0..2 {
+        assert_eq!(unone_web_tick(), 0);
+    }
+    let world = OUTPUT.with(|o| serde_json::from_slice::<serde_json::Value>(&o.borrow()).unwrap());
+    assert_eq!(world["world"]["observations"]["log"], "hide show 2.5");
+    unone_web_unload_project();
 }
 
 #[cfg(test)]

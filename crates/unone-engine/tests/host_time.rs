@@ -34,6 +34,25 @@ fn ordered_replay_uses_every_read_and_keeps_values_above_u32() {
 }
 
 #[test]
+fn a_player_who_leaves_and_returns_reads_the_clock_in_the_transaction_of_that_tick() {
+    let source = SOURCE.replace(
+        " update=function(api)\n",
+        " onHide=function(api) table.insert(values,api.hostTime.sample('hide')) end,\n onShow=function(api) table.insert(values,api.hostTime.sample('show')) end,\n update=function(api)\n",
+    );
+    assert!(source.contains("onShow"));
+    let mut tape = tape();
+    let samples = tape["transactions"][1]["samples"].as_array_mut().unwrap();
+    for (at, tag) in ["hide", "show"].into_iter().enumerate() {
+        samples.insert(at, json!({"tag":tag,"milliseconds":4294967297u64}));
+    }
+    let mut runtime = load(&source, json!({"mode":"replay","tape":tape}));
+    let input = serde_json::from_value(json!({"visibility":{"show":{"away":1}}})).unwrap();
+    let snapshot = runtime.tick_with_input(&input).unwrap();
+    assert_eq!(snapshot.observations["values"].as_array().unwrap().len(), 5);
+    assert_eq!(runtime.host_time().report()["fault"], Value::Null);
+}
+
+#[test]
 fn default_runtime_rejects_time_instead_of_silently_becoming_nondeterministic() {
     let error = EngineRuntime::load_source("disabled", "main.luau", SOURCE, None).err().unwrap();
     assert!(error.explanation.contains("HOST_TIME_DISABLED"));
