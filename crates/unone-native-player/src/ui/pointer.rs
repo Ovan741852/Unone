@@ -115,9 +115,9 @@ impl Pointer {
     }
 
     /// A picture whose file changed is read again.
-    pub(super) fn forget(&mut self, asset: &str) {
-        self.smooth.forget(asset);
-        self.hard.forget(asset);
+    pub(super) fn changed(&mut self, asset: &str) {
+        self.smooth.changed(asset);
+        self.hard.changed(asset);
         self.refused = None;
     }
 }

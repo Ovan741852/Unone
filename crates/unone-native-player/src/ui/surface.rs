@@ -86,6 +86,7 @@ impl Surface {
     pub(crate) fn set_host_image(&mut self, id: &str, bytes: &[u8]) -> bool {
         if !self.raster.catalog_mut().set_host_image(id, bytes) { return false; }
         self.show_again(id);
+        if bytes.is_empty() { self.pictures.forget(id); }
         true
     }
     /// The files of the pictures shown nodes lack because the app is still downloading them.
@@ -96,8 +97,8 @@ impl Surface {
     /// Raster the leaves with this picture again, and the page with them.
     fn show_again(&mut self, id: &str) {
         self.tiles.show_again(id);
-        self.pictures.forget(id);
-        self.pointer.forget(id);
+        self.pictures.changed(id);
+        self.pointer.changed(id);
         self.page = None;
     }
     /// Interactive play of a released game goes on without a picture that cannot be drawn.

@@ -24,6 +24,8 @@ struct Picture {
     group: wgpu::BindGroup,
     bytes: u64,
     used: u64,
+    /// Which of the pictures with this name it is.
+    edition: u64,
     /// Of a drawing.
     painted: Option<Painted>,
 }
@@ -31,7 +33,10 @@ pub(super) struct Pictures {
     sampler: wgpu::Sampler,
     held: BTreeMap<String, Picture>,
     turn: u64,
-    ahead: Option<Beside<R<Decoded>>>,
+    /// Names whose picture was changed: the newest edition.
+    newest: BTreeMap<String, u64>,
+    /// With the edition each is of.
+    ahead: Option<Beside<(u64, R<Decoded>)>>,
 }
 
 /// The pictures of a leaf that the GPU can draw; None leaves it to the rasterizer.
@@ -151,48 +156,64 @@ impl Pictures {
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
-        Self { sampler, held: BTreeMap::new(), turn: 0, ahead: None }
+        Self { sampler, held: BTreeMap::new(), turn: 0, newest: BTreeMap::new(), ahead: None }
     }
     pub(super) fn group(&self, asset: &str) -> Option<&wgpu::BindGroup> {
         self.held.get(asset).map(|picture| &picture.group)
     }
+    /// There is another picture of this name. The one before is shown until it is decoded: a film is one picture after another,
+    /// and what lies under it is not to be seen between two.
+    pub(super) fn changed(&mut self, asset: &str) {
+        *self.newest.entry(asset.to_owned()).or_default() += 1;
+    }
+    /// There is no picture of this name any more.
     pub(super) fn forget(&mut self, asset: &str) {
+        self.changed(asset);
         self.held.remove(asset);
     }
-    /// Whether every drawing of the page is as sharp as it can be. Until then `load` is to be called with each frame.
-    pub(super) fn settled(&self) -> bool {
-        !self.held.values().any(|picture| picture.used == self.turn && picture.painted.as_ref().is_some_and(|painted| !painted.is_sharp()))
+    fn newest(&self, asset: &str) -> u64 {
+        self.newest.get(asset).copied().unwrap_or(0)
     }
-    /// What the page needs and does not hold yet, and the drawings that have outgrown their pixels.
+    /// Whether everything on the page is the newest of its name, and every drawing as sharp as it can be. Until then `load` is to be
+    /// called with each frame.
+    pub(super) fn settled(&self) -> bool {
+        !self.held.iter().any(|(id, picture)| picture.used == self.turn
+            && (picture.edition != self.newest(id) || picture.painted.as_ref().is_some_and(|painted| !painted.is_sharp())))
+    }
+    /// What the page needs and does not hold yet, and what is shown as it is until it is made again: pictures that were changed and
+    /// drawings that have outgrown their pixels.
     fn lacking<'a>(&mut self, catalog: &Catalog, wanted: &Shown<'a>) -> [Vec<(&'a str, Source)>; 2] {
-        let (mut missing, mut outgrown) = (Vec::new(), Vec::new());
+        let (mut missing, mut outdated) = (Vec::new(), Vec::new());
         for (&id, &shown) in wanted {
+            let newest = self.newest(id);
             let Some(picture) = self.held.get_mut(id) else {
                 missing.extend(Source::of(catalog, id, shown).map(|source| (id, source)));
                 continue;
             };
             picture.used = self.turn;
-            if let (Some(painted), Some(drawing)) = (&mut picture.painted, catalog.drawing(id, shown, MAX_SIDE)) && painted.is_due(drawing.size()) {
-                outgrown.push((id, Source::Drawing(drawing)));
+            if picture.edition != newest {
+                outdated.extend(Source::of(catalog, id, shown).map(|source| (id, source)));
+            } else if let (Some(painted), Some(drawing)) = (&mut picture.painted, catalog.drawing(id, shown, MAX_SIDE)) && painted.is_due(drawing.size()) {
+                outdated.push((id, Source::Drawing(drawing)));
             }
         }
-        [missing, outgrown]
+        [missing, outdated]
     }
     /// Decode and upload what the page needs and does not hold yet, as far as the allowance reaches; let go of
     /// the longest unused pictures beyond the budget. Returns uploaded bytes,
     /// and whether some are still to come.
     pub(super) fn load(&mut self, gpu: Gpu, layout: &wgpu::BindGroupLayout, catalog: &Catalog, wanted: &Shown, allowance: &mut Allowance) -> R<(u64, bool)> {
         self.turn += 1;
-        let [mut missing, mut outgrown] = self.lacking(catalog, wanted);
+        let [mut missing, mut outdated] = self.lacking(catalog, wanted);
         let mut uploaded = 0;
         let mut coming = false;
         if allowance.is_endless() {
-            missing.append(&mut outgrown);
+            missing.append(&mut outdated);
         } else {
-            for (id, source) in outgrown {
+            for (id, source) in outdated {
                 // Until then it is shown as it is.
-                if let Some(pixels) = self.fetch(gpu, id, &source, allowance) {
-                    uploaded += allowance.spend(|| self.hold(gpu, layout, catalog, id, pixels))?;
+                if let Some(made) = self.fetch(gpu, id, &source, allowance) {
+                    uploaded += allowance.spend(|| self.hold(gpu, layout, catalog, id, made))?;
                 }
             }
             let small = |(id, source): &(&str, Source)| match source {
@@ -203,7 +224,7 @@ impl Pictures {
             for (id, source) in large {
                 match self.fetch(gpu, id, &source, allowance) {
                     None => coming = true,
-                    Some(pixels) => uploaded += allowance.spend(|| self.hold(gpu, layout, catalog, id, pixels))?,
+                    Some(made) => uploaded += allowance.spend(|| self.hold(gpu, layout, catalog, id, made))?,
                 }
             }
         }
@@ -213,7 +234,7 @@ impl Pictures {
             for ((id, _), pixels) in group.iter().zip(decoded) {
                 match pixels {
                     None => coming = true,
-                    Some(pixels) => uploaded += allowance.spend(|| self.hold(gpu, layout, catalog, id, pixels))?,
+                    Some(pixels) => uploaded += allowance.spend(|| self.hold(gpu, layout, catalog, id, (self.newest(id), pixels)))?,
                 }
             }
         }
@@ -223,23 +244,27 @@ impl Pictures {
         }
         Ok((uploaded, coming))
     }
-    /// A picture from the threads beside the frames; None until one has decoded it and this frame has time for it.
-    fn fetch(&mut self, gpu: Gpu, id: &str, source: &Source, allowance: &Allowance) -> Option<R<Decoded>> {
+    /// A picture from the threads beside the frames, and its edition; None until one has decoded it and this frame has time for it.
+    /// It may be an older one than is wanted by now. That is shown all the same, unless it was taken away since: a film whose
+    /// pictures come faster than they are decoded would otherwise stand still.
+    fn fetch(&mut self, gpu: Gpu, id: &str, source: &Source, allowance: &Allowance) -> Option<(u64, R<Decoded>)> {
+        let edition = self.newest(id);
         let ahead = self.ahead.get_or_insert_with(|| Beside::new("unone-ui-pictures"));
         if !ahead.available() {
-            return Some(source.made(gpu, id));
+            return Some((edition, source.made(gpu, id)));
         }
         if allowance.is_spent() {
             return None;
         }
         let job = || {
             let (device, queue, source, id) = (gpu.0.clone(), gpu.1.clone(), source.clone(), id.to_owned());
-            Ok(Box::new(move || source.made((&device, &queue), &id)) as Job<_>)
+            Ok(Box::new(move || (edition, source.made((&device, &queue), &id))) as Job<_>)
         };
-        ahead.take(id, job).transpose().map(|taken| taken.and_then(|pixels| pixels))
+        let made = ahead.take(id, job).transpose()?.unwrap_or_else(|error| (edition, Err(error)));
+        (made.0 == edition || self.held.contains_key(id)).then_some(made)
     }
     /// Keeps a decoded picture; returns its bytes.
-    fn hold(&mut self, gpu: Gpu, layout: &wgpu::BindGroupLayout, catalog: &Catalog, id: &str, decoded: R<Decoded>) -> R<u64> {
+    fn hold(&mut self, gpu: Gpu, layout: &wgpu::BindGroupLayout, catalog: &Catalog, id: &str, (edition, decoded): (u64, R<Decoded>)) -> R<u64> {
         // One that cannot be read is held as a clear pixel, so it is not decoded again.
         let Decoded { texture, bytes, painted } = catalog.leave_out(decoded)?.unwrap_or_else(|| give(gpu, &[([1, 1], vec![0; 4])]));
         let group = gpu.0.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -252,7 +277,7 @@ impl Pictures {
         });
         let before = self.held.get(id).and_then(|picture| picture.painted.as_ref());
         let painted = painted.map(|size| before.map_or_else(|| Painted::new(size), |before| before.again(size)));
-        self.held.insert(id.to_owned(), Picture { group, bytes, used: self.turn, painted });
+        self.held.insert(id.to_owned(), Picture { group, bytes, used: self.turn, edition, painted });
         Ok(bytes)
     }
     fn let_go(&mut self) {
@@ -495,6 +520,45 @@ pub(super) mod tests {
                     assert!(a[from..].iter().zip(&b[from..]).all(|(a, b)| a.abs_diff(*b) <= 3), "colour at {x},{y}: {a:?} {b:?}");
                 }
             }
+        });
+    }
+
+    #[test]
+    #[ignore = "requires a native GPU; run explicitly on a verified host"]
+    fn gpu_a_film_never_shows_what_lies_under_it() {
+        pollster::block_on(async {
+            let (device, queue, package, mut surface) = beam().await;
+            surface.whole_at_once(false);
+            let picture = |colour: [u8; 3]| {
+                let mut png = Vec::new();
+                image::RgbImage::from_pixel(640, 360, image::Rgb(colour)).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+                png
+            };
+            let page = json!([{"kind":"image","id":"still","asset":"host://still","fit":"stretch","rect":{"x":0,"y":0,"width":100,"height":100}},
+                {"kind":"image","id":"film","asset":"host://film","fit":"stretch","rect":{"x":0,"y":0,"width":100,"height":100}}]);
+            let begun = std::time::Instant::now();
+            let mut seen = |surface: &mut Surface| {
+                assert!(begun.elapsed().as_secs() < 30, "it never came");
+                surface.prepare(&device, &queue, Some(&unone_engine::UiTree::from_json(json!({"kind":"screen","id":"s","node":"s","children":page})).unwrap()), &BTreeMap::new(), 64, 64, &package).unwrap();
+                surface.shows().then(|| render(surface, &device, &queue, &package, page.clone(), [64, 64])[..3].to_vec())
+            };
+            surface.set_host_image("host://still", &picture([0, 0, 255]));
+            surface.set_host_image("host://film", &picture([255, 0, 0]));
+            while seen(&mut surface) != Some(vec![255, 0, 0]) {}
+            for green in 1..=12u8 {
+                surface.set_host_image("host://film", &picture([255, green, 0]));
+                for _ in 0..3 {
+                    let colour = seen(&mut surface).unwrap();
+                    assert!(colour[0] == 255 && colour[2] == 0, "picture {green}: {colour:?}");
+                }
+            }
+            // The newest stays, also when it came while the one before was still being decoded.
+            while seen(&mut surface) != Some(vec![255, 12, 0]) {}
+            surface.set_host_image("host://film", &[]);
+            assert_eq!(seen(&mut surface).unwrap(), [0, 0, 255], "one that is taken away is gone at once");
+            surface.set_host_image("host://film", &picture([255, 99, 0]));
+            while seen(&mut surface) == Some(vec![0, 0, 255]) {}
+            assert_eq!(seen(&mut surface).unwrap(), [255, 99, 0]);
         });
     }
 
