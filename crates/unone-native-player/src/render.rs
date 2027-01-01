@@ -213,7 +213,7 @@ impl Renderer {
         let frames = self.clock.times(self.gpu.device());
         let range @ [least, most] = self.scale_range();
         if least < most && !self.is_2d {
-            frames.iter().filter_map(|frame| Some((frame.get("frame")?, frame.get(clock::GAUGE).copied()))).for_each(|(ms, gauge)| self.pace.took(*ms, gauge, range));
+            self.pace.take(&frames, self.clock.under_way(), range);
         }
         if self.timed.is_some() {
             self.gpu_times.extend(frames);
@@ -469,7 +469,7 @@ impl Renderer {
         // Capture redraws this same frame. Report its counts, not a sum of the
         // presentation and capture (the 2D path used to double them).
         self.stats.clear_draws();
-        self.clock.begin(self.drawn.is_multiple_of(self.timed.unwrap_or(PACED_FRAMES)));
+        self.clock.begin(self.drawn.is_multiple_of(self.timed.unwrap_or(PACED_FRAMES)) || self.pace.in_a_hurry());
         let frame = self.render_pipeline;
         let scene_view = self.prepare_post(frame);
         self.draw_scene(encoder, scene_view.as_ref().unwrap_or(view));

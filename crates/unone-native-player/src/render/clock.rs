@@ -101,6 +101,11 @@ impl GpuClock {
         timer.under_way.push(Frame { buffer, passes, gauged, state });
     }
 
+    /// How many frames were timed whose times have not come back.
+    pub(super) fn under_way(&self) -> usize {
+        self.timer.as_ref().map_or(0, |timer| timer.under_way.len())
+    }
+
     /// The times of the frames that have come back since the last call, in milliseconds, "frame" from the first pass's start to the last one's end and `GAUGE` after it.
     pub(super) fn times(&mut self, device: &wgpu::Device) -> Vec<BTreeMap<&'static str, f64>> {
         let Some(timer) = &mut self.timer else { return Vec::new() };

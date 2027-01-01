@@ -28,6 +28,12 @@ full speed; now against then is how fast it runs.
   speed from then on, also when that is less than it was: a warm phone is slower.
 - Where the adapter times no such work the rule is the old one.
 
+**Added on 2027-01-01: a fight that begins does not wait for the mean.** The mean of fifteen timed frames takes a second, and
+each frame of that second is late. With the gauge one frame says whether it would be late at full speed too. Three such frames
+in a row are enough, and after the first of them every frame is timed. Times of frames that were drawn before the change do not
+count. On an M4 whose GPU suddenly got too much to do the world was smaller after 2 to 8 frames in four runs; with the mean alone
+after 52 and 119 in two of them, and in the others not within 160.
+
 It costs about 0.1 ms of one core in one frame of four. Its program is built beside the frames.
 
 ## What was measured

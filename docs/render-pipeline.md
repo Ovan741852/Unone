@@ -71,7 +71,7 @@ little over half the pixels. It never leaves a point less than a pixel, so the
 same value makes a phone's world smaller and leaves it as it is on a monitor
 with one pixel to a point. `min_scale` lets a player go down to that while its
 GPU cannot keep up 60 frames a second, on any screen, and back up once there is room
-([how it knows](decisions/0067-how-fast-the-gpu-runs-is-measured.md)). It changes the size at most about once a second and never touches the simulation.
+([how it knows](decisions/0067-how-fast-the-gpu-runs-is-measured.md)). It becomes smaller within a few frames when a fight begins, larger only after seconds with room, and never touches the simulation.
 A player does so where its GPU can time its frames: the App on most devices, a
 browser where it has `EXT_disjoint_timer_query_webgl2` (Chrome and Edge on a
 computer; not Safari). Any other stays at `scale`.
