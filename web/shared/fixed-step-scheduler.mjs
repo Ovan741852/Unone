@@ -6,6 +6,10 @@
 export const DEFAULT_STEP_MS = 1000 / 60;
 export const DEFAULT_MAX_CATCH_UP_STEPS = 5;
 export const DEFAULT_WATCHDOG_MS = DEFAULT_STEP_MS * 2;
+// Sums of a step's parts come out a hair off.
+const HAIR_MS = 1e-6;
+// The middle one of so many frames tells how long a picture stays on the screen.
+const BEAT_FRAMES = 31;
 
 function defaultNow() {
   return globalThis.performance?.now?.() ?? Date.now();
@@ -33,6 +37,43 @@ function defaultClearTimeout(handle) {
 
 function isFiniteNumber(value) {
   return typeof value === "number" && Number.isFinite(value);
+}
+
+/**
+ * How much time a frame counts as. Timestamps are a little off (Safari rounds them to a millisecond) while on a 60 Hz
+ * screen each picture stands for one step: counted as they are, a picture without a step and then one with two follow each
+ * other for seconds on end, a stutter at 60 frames a second. So the screen's beat is learned, and a frame counts as the
+ * whole beats it is nearest to. A screen that does not fit the steps (90 or 144 Hz) keeps the time as it is. The native
+ * player's `pace.rs` follows the same rule.
+ */
+function createBeat(stepMs) {
+  const recent = [];
+  let over = 0;
+  const beat = () => {
+    if (recent.length < BEAT_FRAMES) return null;
+    const middle = [...recent].sort((a, b) => a - b)[BEAT_FRAMES >> 1];
+    const fits = middle >= stepMs * 0.75 ? Math.round(middle / stepMs) * stepMs : stepMs / Math.round(stepMs / middle);
+    return Math.abs(middle - fits) <= fits * 0.06 ? fits : null;
+  };
+  return {
+    reset() { over = 0; },
+    countsAs(passedMs) {
+      if (passedMs > 0) {
+        recent.push(passedMs);
+        if (recent.length > BEAT_FRAMES) recent.shift();
+      }
+      const due = passedMs + over;
+      const length = beat();
+      const whole = length === null ? 0 : Math.round(due / length) * length;
+      if (whole > 0 && Math.abs(due - whole) <= length * 0.3) {
+        // A little of it is let go each time: the frames come to lie in the middle.
+        over = (due - whole) * 0.9;
+        return whole;
+      }
+      over = Math.min(0, due);
+      return Math.max(0, due);
+    },
+  };
 }
 
 /**
@@ -92,6 +133,7 @@ export function createFixedStepScheduler({
   let generation = 0;
   let lastTimestamp = null;
   let accumulator = 0;
+  const beat = createBeat(stepMs);
   let lastResult = null;
   let totalDroppedSteps = 0;
 
@@ -108,6 +150,7 @@ export function createFixedStepScheduler({
   function resetClock() {
     lastTimestamp = null;
     accumulator = 0;
+    beat.reset();
   }
 
   function primeClock() {
@@ -142,14 +185,14 @@ export function createFixedStepScheduler({
       lastTimestamp = current;
     }
 
-    const beforeClamp = accumulator + elapsedMs;
+    const beforeClamp = accumulator + beat.countsAs(elapsedMs);
     const droppedMs = Math.max(0, beforeClamp - maxElapsedMs);
     const droppedSteps = Math.floor((droppedMs + Number.EPSILON) / stepMs);
     totalDroppedSteps += droppedSteps;
     accumulator = Math.min(maxElapsedMs, beforeClamp);
 
     let steps = 0;
-    while (steps < maxCatchUpSteps && accumulator + Number.EPSILON >= stepMs) {
+    while (steps < maxCatchUpSteps && accumulator + HAIR_MS >= stepMs) {
       // Subtract before calling user code so a tick that pauses/stops the
       // scheduler cannot leave a negative accumulator behind.
       accumulator -= stepMs;
@@ -157,7 +200,7 @@ export function createFixedStepScheduler({
       tick({ timestamp: current, stepMs, stepIndex: steps - 1, source });
       if (isBlocked()) break;
     }
-    if (accumulator < 0 && accumulator > -Number.EPSILON) accumulator = 0;
+    if (accumulator < 0 && accumulator >= -HAIR_MS) accumulator = 0;
 
     lastResult = {
       timestamp: current,

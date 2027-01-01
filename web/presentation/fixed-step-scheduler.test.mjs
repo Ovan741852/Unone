@@ -227,3 +227,38 @@ test("hosts receive visibility transitions, including an initially hidden page",
   assert.deepEqual(events.at(-1), { visible: true, reason: "visibilitychange", backgroundPolicy: "pause" });
   scheduler.stop();
 });
+
+/** The steps of each frame of a screen with so many pictures a second, whose timestamps are up to `late` ms late, then rounded. */
+function stepsAt(hertz, late, frames, rounded = 0) {
+  const clock = new FakeClock();
+  const steps = [];
+  const { scheduler } = makeScheduler(clock, undefined, { stepMs: 1000 / 60, watchdogMs: 100, tick: () => {}, render: (result) => steps.push(result.steps) });
+  scheduler.start();
+  let chance = 7;
+  for (let frame = 1; frame <= frames; frame += 1) {
+    chance = (chance * 48271) % 2147483647;
+    const at = frame * 1000 / hertz + late * chance / 2147483647;
+    clock.fireRaf(rounded ? Math.round(at / rounded) * rounded : at);
+  }
+  scheduler.stop();
+  return steps;
+}
+
+test("every picture of a 60 Hz screen is one step though its timestamps are off", () => {
+  for (const hertz of [60, 59.94, 60.1]) for (const [late, rounded] of [[0, 0], [0, 1], [1, 0], [3, 1]]) {
+    const odd = stepsAt(hertz, late, 4000, rounded).slice(40).filter((steps) => steps !== 1).length;
+    assert.equal(odd, 0, `${hertz} Hz, ${late} ms late, rounded to ${rounded}`);
+  }
+});
+
+test("a faster screen that fits takes turns, a slower one takes two, and one that does not fit keeps the time", () => {
+  for (const [late, rounded] of [[0, 1], [1.5, 0]]) {
+    const fast = stepsAt(120, late, 4000, rounded).slice(40);
+    assert.ok(fast.every((steps, at) => at === 0 || steps + fast[at - 1] === 1), `${late} ms late, rounded to ${rounded}`);
+  }
+  assert.ok(stepsAt(30, 3, 2000).slice(40).every((steps) => steps === 2));
+  for (const [hertz, late] of [[90, 1], [144, 1], [75, 2], [50, 3], [165, 1]]) {
+    const steps = stepsAt(hertz, late, hertz * 100).reduce((sum, one) => sum + one, 0);
+    assert.ok(Math.abs(steps - 6000) <= 10, `${hertz} Hz: ${steps}`);
+  }
+});
