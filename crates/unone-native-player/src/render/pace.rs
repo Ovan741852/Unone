@@ -10,7 +10,7 @@
 
 use std::collections::BTreeMap;
 
-use super::clock::GAUGE;
+use super::clock::{GAUGE, UNTIL_SCREEN};
 
 /// The most pixels to a point a 3D world is drawn with, as in the Web player.
 const MOST_WORLD_PIXELS: f64 = 2.;
@@ -86,7 +86,7 @@ impl Pace {
     /// The times of the frames that came back, oldest first, while so many more are `under_way`.
     pub(super) fn take(&mut self, frames: &[BTreeMap<&'static str, f64>], under_way: usize, range: [f64; 2]) {
         for (at, frame) in frames.iter().enumerate() {
-            let Some(ms) = frame.get("frame") else { continue };
+            let Some(ms) = frame.get(UNTIL_SCREEN).or(frame.get("frame")) else { continue };
             self.took(*ms, frame.get(GAUGE).copied(), range, frames.len() - at - 1 + under_way);
         }
     }

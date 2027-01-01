@@ -210,7 +210,7 @@ impl Renderer {
 
     /// Takes the GPU times that have come back: for a report, and to keep pace.
     fn take_gpu_times(&mut self) {
-        let frames = self.clock.times(self.gpu.device());
+        let frames = self.clock.times(self.gpu.device(), self.gpu.queue());
         let range @ [least, most] = self.scale_range();
         if least < most && !self.is_2d {
             self.pace.take(&frames, self.clock.under_way(), range);

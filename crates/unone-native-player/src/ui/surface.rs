@@ -1,10 +1,10 @@
 //! The native UI surface: image leaves draw straight from their pictures (see
 //! `pictures`), words from the atlas of letters (see `letters`), and every
 //! other leaf from the tile it was rastered into (see `tiles`). Leaves draw in
-//! order, one instanced call per run on the same texture.
+//! order, one instanced call per run on the same texture (see `runs`).
 use unone_engine::{UiCursor, UiNode, UiTree};
 
-use super::{by_line::by_line, ensure_images_supported, kept_batches::{written_out, Contents}, leaves, letters::Letters, looks::{live_leaves, shows, Live, Look, Tiled}, pictures::{self, Pictures, Shown}, pointer::{Canvas, Pointer}, quads::{shape, tile_pipeline, Instance, Sheets, INSTANCE_BYTES}, raster::Rasterizer, tiles::{Tiles, Workshop}};
+use super::{by_line::by_line, ensure_images_supported, kept_batches::{written_out, Contents}, leaves, letters::Letters, looks::{live_leaves, shows, Live, Look, Tiled}, paints::{Paint, Paints}, pictures::{self, Pictures, Shown}, pointer::{Canvas, Pointer}, quads::{shape, Instance, Sheets, INSTANCE_BYTES}, raster::Rasterizer, runs::{Drawing, Run, Source}, tiles::{Tiles, Workshop}};
 use crate::{render::memory::kept, Package, R, beside::Allowance, gpu_code::GpuDevice};
 
 /// A leaf by its place in the tree, and each quad of it with what it samples (nothing for a coloured box).
@@ -28,7 +28,7 @@ impl Page {
 pub struct Surface {
     raster: Rasterizer,
     pictures: Pictures,
-    pipeline: wgpu::RenderPipeline,
+    paints: Paints,
     sheets: Sheets,
     letters: Letters,
     tiles: Tiles,
@@ -45,27 +45,14 @@ pub struct Surface {
     raster_ms: f64,
     upload_bytes: u64,
 }
-/// The texture a run of consecutive instances reads.
-#[derive(PartialEq)]
-enum Source {
-    Atlas,
-    Letters,
-    Own(String),
-    Picture(String),
-}
-struct Run {
-    source: Source,
-    first: u32,
-    count: u32,
-}
 impl Surface {
     pub fn new(device: &GpuDevice, format: wgpu::TextureFormat, package: &Package) -> R<Self> {
         let sheets = Sheets::new(device);
-        let pipeline = tile_pipeline(device, format, &sheets.layout);
+        let paints = Paints::new(device, format, &sheets.layout);
         Ok(Self {
             raster: Rasterizer::new(package)?,
             pictures: Pictures::new(device, wgpu::FilterMode::Linear),
-            pipeline,
+            paints,
             sheets,
             letters: Letters::default(),
             tiles: Tiles::default(),
@@ -226,7 +213,7 @@ impl Surface {
     }
     /// The pointer is drawn after everything else.
     pub(crate) fn draw_pointer(&self, pass: &mut wgpu::RenderPass<'_>) {
-        pass.set_pipeline(&self.pipeline);
+        pass.set_pipeline(self.paints.of(Paint::Any));
         self.pointer.draw(pass);
     }
     /// Raster what looks different from before, and place every leaf.
@@ -290,31 +277,22 @@ impl Surface {
         let read = self.raster.ensure_image(package, id);
         Ok(self.raster.catalog().leave_out(read)?.unwrap_or(true))
     }
-    /// Instances in leaf order, and the draw runs rebuilt alongside:
-    /// consecutive instances on one texture share a run.
+    /// Instances in leaf order, and the draw runs rebuilt alongside.
     fn instances_and_runs(&mut self, live: Vec<Tiled>, drawn: Vec<Drawn>, size: [u32; 2]) -> Vec<Instance> {
-        let mut data: Vec<Instance> = Vec::with_capacity(live.len() + drawn.len());
-        let mut runs: Vec<Run> = Vec::new();
-        // A coloured box reads no picture; it goes with what is drawn before it.
-        let mut push = |source: Option<Source>, instance: Instance| {
-            match runs.last_mut() {
-                Some(run) if source.as_ref().is_none_or(|source| run.source == *source) => run.count += 1,
-                _ => runs.push(Run { source: source.unwrap_or(Source::Atlas), first: data.len() as u32, count: 1 }),
-            }
-            data.push(instance);
-        };
+        let mut drawing = Drawing::new(size, live.len() + drawn.len());
         let mut pictures = drawn.into_iter().peekable();
         for item in live {
             while let Some((_, list)) = pictures.next_if(|(index, _)| *index < item.leaf.index) {
-                for (source, instance) in list { push(source, instance); }
+                for (source, instance) in list { drawing.push(source, instance); }
             }
             let slot = item.leaf.slot.clone();
             let (own, instance) = self.tiles.lay(item, size);
-            push(Some(if own { Source::Own(slot) } else { Source::Atlas }), instance);
+            drawing.push(Some(if own { Source::Own(slot) } else { Source::Atlas }), instance);
         }
         for (_, list) in pictures {
-            for (source, instance) in list { push(source, instance); }
+            for (source, instance) in list { drawing.push(source, instance); }
         }
+        let (data, runs) = drawing.done();
         self.runs = runs;
         data
     }
@@ -358,8 +336,8 @@ impl Surface {
         let (true, Some(buffer)) = (self.shows(), &self.instances) else {
             return;
         };
-        pass.set_pipeline(&self.pipeline);
         pass.set_vertex_buffer(0, buffer.slice(..));
+        let mut with = None;
         for run in &self.runs {
             let group = match &run.source {
                 Source::Own(slot) => self.tiles.own(slot).map(|sheet| &sheet.group),
@@ -368,6 +346,9 @@ impl Surface {
                 Source::Atlas => self.tiles.atlas().map(|sheet| &sheet.group),
             };
             let Some(group) = group else { continue };
+            if with.replace(run.paint) != Some(run.paint) {
+                pass.set_pipeline(self.paints.of(run.paint));
+            }
             pass.set_bind_group(0, group, &[]);
             pass.draw(0..6, run.first..run.first + run.count);
         }

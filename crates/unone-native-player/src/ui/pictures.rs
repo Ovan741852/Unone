@@ -332,8 +332,14 @@ pub(super) fn window([iw, ih]: [f64; 2], size: [f64; 2], source: [f64; 4], bound
         (shrink * 0.5).min(bounds[axis + 2] / 2.)
     };
     let (ex, ey) = (edge(0), edge(1));
+    // A picture that is not made smaller ends where the sampler stops by itself.
+    let least = |axis: usize, edge: f64, side: f64| if bounds[axis] <= 0. && edge <= pixel * 0.5 { 0. } else { (bounds[axis] + edge) / side };
+    let most = |axis: usize, edge: f64, side: f64| {
+        let end = bounds[axis] + bounds[axis + 2];
+        if end >= side && edge <= pixel * 0.5 { 1. } else { (end - edge) / side }
+    };
     let window = [source[0] / iw, source[1] / ih, (source[0] + source[2]) / iw, (source[1] + source[3]) / ih];
-    let limits = [(bounds[0] + ex) / iw, (bounds[1] + ey) / ih, (bounds[0] + bounds[2] - ex) / iw, (bounds[1] + bounds[3] - ey) / ih];
+    let limits = [least(0, ex, iw), least(1, ey, ih), most(0, ex, iw), most(1, ey, ih)];
     (window, limits)
 }
 

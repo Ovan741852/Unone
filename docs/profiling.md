@@ -1190,10 +1190,11 @@ A phone gets hot from its GPU first. `--gpu-times` times every pass of every
 frame, where the adapter can (`TIMESTAMP_QUERY`; Metal and most desktop ones).
 The report's `gpu_passes` has mean and p95 for each pass and for `frame`, all of
 them together. On a GPU that draws in tiles, passes overlap: `frame` is the
-number to compare, and it is less than their sum. On Metal the pass that paints
-the screen itself mostly has no time yet when it is asked, and `frame` ends before
-it. So a change that moves work into that pass, such as a composite after a smaller
-world, looks cheaper than it is: add that pass's own mean.
+number to compare, and it is less than their sum. `until_screen` is the same without
+the last pass, which paints the screen itself. Every time is that of the GPU's clock at
+the moment: with little to do it runs at a third of its speed. `gauge` is a work that is
+always the same, 0.1 ms on an M4 at full speed, so multiply by `0.1 / gauge` before you
+compare two builds, and take turns between them.
 
 `--offscreen` (macOS) draws to no window, so it needs neither a display nor
 somebody signed in at it, and it is not held to the display's rate.

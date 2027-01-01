@@ -1,10 +1,10 @@
 //! The rectangles of the UI surface on the GPU: one instance each, and the pipeline that draws them.
 use unone_engine::UiNode;
 
-use super::raster::LeafBox;
-use crate::gpu_code::{GpuDevice, Group};
+use super::{paints::Kind, raster::LeafBox};
+use crate::gpu_code::{GpuDevice, Group, Program};
 
-/// One drawn rectangle; see ui.wgsl.
+/// One drawn rectangle; see ui.wgsl, and `paints` for what draws it.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(super) struct Instance {
@@ -35,6 +35,40 @@ impl Instance {
             slant: [(-slant[0] * 2. / f64::from(surface[1])) as f32, (slant[1] * 2. / f64::from(surface[0])) as f32],
         }
     }
+    /// Its left and right edge and its top and bottom one, before it is turned, in surface pixels.
+    pub(super) fn edges(&self, [w, h]: [u32; 2]) -> [[f64; 2]; 2] {
+        let [left, top, right, bottom] = self.rect.map(f64::from);
+        [[left, right].map(|x| (x + 1.) / 2. * f64::from(w)), [top, bottom].map(|y| (1. - y) / 2. * f64::from(h))]
+    }
+    /// The same of the upright rectangle around it.
+    pub(super) fn around(&self, size @ [w, h]: [u32; 2]) -> [[f64; 2]; 2] {
+        let sideways = f64::from(self.slant[1]) / 2. * f64::from(w);
+        let down = -f64::from(self.slant[0]) / 2. * f64::from(h);
+        let [[left, right], [top, bottom]] = self.edges(size).map(|[a, b]| [a.min(b), a.max(b)]);
+        [[left + sideways.min(0.), right + sideways.max(0.)], [top + down.min(0.), bottom + down.max(0.)]]
+    }
+    pub(super) fn is_turned(&self) -> bool {
+        self.slant != [0.; 2]
+    }
+    /// Where the middle of a pixel may lie, left to right and top to bottom, and be clear of the box it is cut at.
+    pub(super) fn cut(&self) -> [[f64; 2]; 2] {
+        let [x, y, w, h] = self.clip.map(f64::from);
+        let soft = f64::from(self.params[0]).max(0.5);
+        [[x + soft, x + w - soft], [y + soft, y + h - soft]]
+    }
+    /// What it reads from edge to edge, and what it may read, along an axis.
+    pub(super) fn read(&self, axis: usize) -> ([f64; 2], [f64; 2]) {
+        let ends = |list: &[f32; 4]| [list[axis], list[axis + 2]].map(f64::from);
+        (ends(&self.window), ends(&self.limits))
+    }
+    pub(super) fn kind(&self) -> Kind {
+        match self.params[2] {
+            1. => Kind::Picture,
+            2. => Kind::Box { border: self.params[3] > 0. },
+            3. => Kind::Letter,
+            _ => Kind::Tile,
+        }
+    }
     /// Its top left, top right and bottom left corners in surface pixels.
     #[cfg(test)]
     pub(super) fn corners(&self, [w, h]: [u32; 2]) -> [[f64; 2]; 3] {
@@ -43,11 +77,12 @@ impl Instance {
             .map(|[x, y]| [(f64::from(x) + 1.) / 2. * f64::from(w), (1. - f64::from(y)) / 2. * f64::from(h)])
     }
     /// A filled and bordered rounded box; no picture is read.
-    fn shape(surface: [u32; 2], [x, y, w, h]: [f64; 4], fill: [f64; 4], (border, width): ([f64; 4], f64), radius: f64, opacity: f64) -> Self {
+    pub(super) fn shape(surface: [u32; 2], [x, y, w, h]: [f64; 4], fill: [f64; 4], (border, width): ([f64; 4], f64), radius: f64, opacity: f64) -> Self {
         let f = |v: [f64; 4]| v.map(|v| v as f32);
-        // one pixel wider all round, for the soft edge of a box between two pixels
+        // every pixel that a soft edge between two of them touches, and no other
+        let [left, top, right, bottom] = [x.floor(), y.floor(), (x + w).ceil(), (y + h).ceil()];
         Self {
-            rect: clip_space(surface, [x - 1., y - 1., w + 2., h + 2.]), window: [0.; 4], limits: f(border), clip: f([x, y, w, h]),
+            rect: clip_space(surface, [left, top, right - left, bottom - top]), window: [0.; 4], limits: f(border), clip: f([x, y, w, h]),
             params: f([radius, opacity, 2., width]), tint: f(fill), slant: [0.; 2],
         }
     }
@@ -165,9 +200,8 @@ fn tile_layout(device: &GpuDevice) -> Group {
 
 /// Instanced tiles: each instance a clip-space rectangle and a texture
 /// window, alpha-blended over the frame.
-pub(super) fn tile_pipeline(device: &GpuDevice, format: wgpu::TextureFormat, layout: &Group) -> wgpu::RenderPipeline {
-    let program = device.wgsl("ui", include_str!("../ui.wgsl"), &[layout]);
-    program.pipeline(["vs", "fs"], |stages| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+pub(super) fn tile_pipeline(device: &GpuDevice, program: &Program<'_>, functions: [&str; 2], format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
+    program.pipeline(functions, |stages| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("ui tiles"),
         layout: stages.layout(),
         vertex: stages.vertex(&[Some(wgpu::VertexBufferLayout {

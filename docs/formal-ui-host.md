@@ -10,7 +10,8 @@ by a shared configurable budget. See [authoring, diagnostics and verification](u
 Native draws words letter by letter from a texture of their own
 ([how it is kept](decisions/0069-letters-are-kept-in-one-texture-packed-again-when-full.md)), and CPU-rasterizes each other changed leaf into its own GPU atlas tile. The atlas is as
 large as what is painted into it needs, 1024 to 4096 pixels a side: most pages show pictures and
-letters, which have places of their own, and paint nothing. A larger
+letters, which have places of their own, and paint nothing. The GPU works out no more for a part of
+the page than it needs ([how](decisions/0071-a-page-is-painted-with-no-more-than-each-part-needs.md)). A larger
 capacity is not a guarantee that thousands of changing panels redraw at 60 FPS.
 
 The official Web player draws text, buttons, image skins, semantic controls,

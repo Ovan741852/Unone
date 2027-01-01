@@ -85,7 +85,7 @@ mod tests {
             queue.submit([encoder.finish()]);
             clock.submitted(&device, &queue);
             std::thread::sleep(std::time::Duration::from_millis(5));
-            gauged.extend(clock.times(&device).iter().filter_map(|frame| Some((*frame.get(GAUGE)?, *frame.get("frame")?))));
+            gauged.extend(clock.times(&device, &queue).iter().filter_map(|frame| Some((*frame.get(GAUGE)?, *frame.get("frame")?))));
         }
         assert!(gauged.iter().all(|(gauge, frame)| *gauge > 0.001 && *gauge < 20. && *frame < 20.), "{gauged:?}");
     }
