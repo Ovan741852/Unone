@@ -4,7 +4,7 @@
 //! order, one instanced call per run on the same texture.
 use unone_engine::{UiCursor, UiNode, UiTree};
 
-use super::{by_line::by_line, ensure_images_supported, kept_batches::{written_out, Contents}, leaves, letters::Letters, looks::{live_leaves, Live, Look, Tiled}, pictures::{self, Pictures, Shown}, pointer::{Canvas, Pointer}, quads::{shape, tile_pipeline, Instance, Sheets, INSTANCE_BYTES}, raster::Rasterizer, tiles::Tiles};
+use super::{by_line::by_line, ensure_images_supported, kept_batches::{written_out, Contents}, leaves, letters::Letters, looks::{live_leaves, shows, Live, Look, Tiled}, pictures::{self, Pictures, Shown}, pointer::{Canvas, Pointer}, quads::{shape, tile_pipeline, Instance, Sheets, INSTANCE_BYTES}, raster::Rasterizer, tiles::Tiles};
 use crate::{Package, R, beside::Allowance, gpu_code::GpuDevice};
 
 /// A leaf by its place in the tree, and each quad of it with what it samples (nothing for a coloured box).
@@ -209,9 +209,9 @@ impl Surface {
         if leaves.iter().any(|n| matches!(n, UiNode::ScrollView { .. })) {
             return Err("UI_HOST_CAPABILITY_UNSUPPORTED: scroll_view currently requires the Web scroll host; native scrolling is not implemented".into());
         }
-        if self.waiting.is_none() { self.raster.catalog_mut().forget_coming(); }
         let leaves = by_line(&self.raster, leaves, size)?;
         let mut live = live_leaves(leaves.iter().map(AsRef::as_ref).collect(), size);
+        self.raster.catalog_mut().wait_only_for(|id| live.iter().any(|leaf| shows(leaf.node, id)));
         // What is on the screen stays until the new page is whole: neither a halt nor a page with holes.
         let waited = self.waiting.take().map_or(1, |frames| frames + 1);
         let stays = waited <= PATIENCE && !self.runs.is_empty();
@@ -375,6 +375,37 @@ mod tests {
             surface.prepare(&device, &queue, Some(&tree([0., 1., 0., 1.], 12)), &Contents::new(), 1000, 500, &package).unwrap();
             assert!(surface.upload_bytes() < 100_000, "only the label and the mover raster again, not the whole atlas: {}", surface.upload_bytes());
             assert_eq!(surface.tiles.wasted(), 2000);
+        });
+    }
+
+    #[test]
+    #[ignore = "requires a native GPU; run explicitly on a verified host"]
+    fn gpu_a_page_that_moves_keeps_telling_which_picture_is_on_its_way() {
+        pollster::block_on(async {
+            let (device, queue, mut package, _) = super::super::pictures::tests::beam().await;
+            let mut png = Vec::new();
+            image::RgbaImage::from_pixel(8, 8, image::Rgba([255, 0, 0, 255])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+            let here = std::sync::Arc::new(std::sync::Mutex::new(None::<Vec<u8>>));
+            let disk = std::sync::Arc::clone(&here);
+            package.on_demand = Some(crate::package::OnDemandFiles::one("content/card.png", &png, move |_| disk.lock().unwrap().clone().ok_or_else(|| crate::package::ARRIVING.into())));
+            package.files.insert("content/assets.json".into(), br#"{"assets":[{"kind":"texture2d","id":"texture://card","source":"card.png"}]}"#.to_vec());
+            let mut surface = super::Surface::new(&device.clone().into(), wgpu::TextureFormat::Rgba8UnormSrgb, &package).unwrap();
+            surface.whole_at_once(false);
+            let mut x = 0.;
+            let mut frame = |surface: &mut super::Surface| {
+                x += 0.1;
+                let page = unone_engine::UiTree::from_json(serde_json::json!({"kind":"screen","id":"s","node":"s","children":[
+                    {"kind":"image","id":"c","asset":"texture://card","fit":"stretch","rect":{"x":x,"y":0,"width":20,"height":20}}]})).unwrap();
+                surface.prepare(&device, &queue, Some(&page), &Contents::new(), 1600, 800, &package).unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(2));
+                surface.pictures_coming()
+            };
+            let begun = std::time::Instant::now();
+            while frame(&mut surface).is_empty() { assert!(begun.elapsed().as_secs() < 30, "it is never told"); }
+            for _ in 0..30 { assert_eq!(frame(&mut surface), ["content/card.png"]); }
+            *here.lock().unwrap() = Some(png);
+            while surface.pictures.group("texture://card").is_none() { assert!(begun.elapsed().as_secs() < 30, "it never came"); frame(&mut surface); }
+            assert!(frame(&mut surface).is_empty());
         });
     }
 

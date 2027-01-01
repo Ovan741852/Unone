@@ -231,9 +231,10 @@ impl Catalog {
         self.left_out.errors()
     }
 
-    /// Another page is shown: what the last one waited for no longer matters.
-    pub(super) fn forget_coming(&mut self) {
-        self.coming.clear();
+    /// What the page no longer shows is not waited for. The rest stays noted: asked for anew with every page, it would
+    /// seem to be here in every other frame of an interface that moves, and hold each new page up by a frame.
+    pub(super) fn wait_only_for(&mut self, shown: impl Fn(&str) -> bool) {
+        self.coming.retain(|id| shown(id));
     }
 }
 

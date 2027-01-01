@@ -86,11 +86,16 @@ impl Look {
 
     /// Whether it shows the picture `id`.
     pub(super) fn shows(&self, id: &str) -> bool {
-        match &self.node {
-            UiNode::Image { asset, .. } => asset == id,
-            UiNode::ImageBatch { quads, .. } => quads.iter().any(|quad| quad.asset == id),
-            _ => false,
-        }
+        shows(&self.node, id)
+    }
+}
+
+/// Whether the node shows the picture `id`.
+pub(super) fn shows(node: &UiNode, id: &str) -> bool {
+    match node {
+        UiNode::Image { asset, .. } => asset == id,
+        UiNode::ImageBatch { quads, .. } => quads.iter().any(|quad| quad.asset == id),
+        _ => false,
     }
 }
 
