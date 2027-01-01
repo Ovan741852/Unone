@@ -25,7 +25,9 @@ use crate::{
     support::Unsupported,
     telemetry::Telemetry,
 };
+use display::Resting;
 
+mod display;
 mod events;
 mod frame;
 mod report;
@@ -44,6 +46,8 @@ pub(crate) struct App {
     audio: audio::NativeAudio,
     /// None in a headless run and while the app is in the background.
     display: Option<Display>,
+    /// Of a game in the background: what its next display goes on with.
+    resting: Option<Resting>,
     telemetry: Telemetry,
     frame_log: Option<FrameLog>,
     heap_dumps: Option<HeapDumps>,
@@ -64,25 +68,6 @@ struct Display {
     window: SharedWindow,
     /// Whether the system draws the mouse pointer over the window.
     system_pointer: bool,
-}
-
-impl Display {
-    fn new(renderer: Renderer, window: SharedWindow) -> Self {
-        window.set_pointer_visible(true);
-        Self { renderer, window, system_pointer: true }
-    }
-
-    /// The system's pointer, unless the game has one of its own or wants none.
-    fn show_pointer(&mut self, shown: bool) {
-        if self.system_pointer != shown {
-            self.system_pointer = shown;
-            self.window.set_pointer_visible(shown);
-        }
-    }
-
-    fn view(&self) -> physical::View {
-        physical::View::of(&self.window)
-    }
 }
 
 impl App {
@@ -114,6 +99,7 @@ impl App {
             audio: audio::NativeAudio::new(Arc::clone(game.package())),
             game,
             display: None,
+            resting: None,
             telemetry: Telemetry::new(boot, settings.warmup),
             frame_log: settings.frame_log.as_deref().map(FrameLog::create).transpose()?,
             heap_dumps: settings.heap_dumps.as_deref().map(HeapDumps::into).transpose()?,
@@ -127,21 +113,10 @@ impl App {
     }
 
     /// Takes over the window and renderer that a startup screen or `resumed` opened.
-    pub(crate) fn adopt(&mut self, window: SharedWindow, mut renderer: Renderer) -> R<()> {
-        if renderer.memory_profile() != self.gpu_memory {
-            return Err("WINDOWS_GPU_MEMORY_MISMATCH: startup and game device settings differ".into());
-        }
-        renderer.set_lod_enabled(!self.settings.disable_lod);
-        renderer.leave_out_bad_pictures(self.game.is_lenient());
-        if self.settings.goes_on_beside() {
-            renderer.play_live();
-        }
-        if self.settings.gpu_times {
-            renderer.time_frames();
-        }
+    pub(crate) fn adopt(&mut self, window: SharedWindow, renderer: Renderer) -> R<()> {
+        let display = self.display.insert(Display::new(renderer, window, &self.settings, self.game.is_lenient(), self.gpu_memory)?);
         // A tick that ran while the app went to the background.
-        self.game.settle(None)?;
-        let display = self.display.insert(Display::new(renderer, window));
+        self.game.settle(Some(&mut display.renderer))?;
         let view = display.view();
         self.game.set_viewport(view.width, view.height)?;
         self.game.observe();
@@ -149,6 +124,12 @@ impl App {
         self.audio.resume();
         self.telemetry.booted();
         Ok(())
+    }
+
+    /// Game frames that reached the screen.
+    #[cfg(any(embedded, target_os = "macos"))]
+    pub(crate) fn drawn(&self) -> u64 {
+        self.telemetry.drawn()
     }
 
     pub(crate) fn advance_tick(&mut self) -> R<()> {
@@ -272,11 +253,6 @@ impl App {
 
 #[cfg(embedded)]
 impl App {
-    /// Game frames that reached the screen.
-    pub(crate) fn drawn(&self) -> u64 {
-        self.telemetry.drawn()
-    }
-
     /// The errors the game went on from.
     pub(crate) fn recovered_errors(&self) -> Option<serde_json::Value> {
         self.game.recovered_errors(&self.picture_errors())

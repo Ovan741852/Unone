@@ -1,6 +1,6 @@
 //! The window's GPU context and the targets the world and sprite passes draw
 //! through: depth and, with antialias, 4x MSAA.
-use std::sync::Arc;
+use std::{sync::{Arc, atomic::{AtomicBool, Ordering}}, time::Duration};
 
 use unone_engine::WindowsGpuMemory;
 
@@ -175,7 +175,8 @@ pub(super) fn samples(adapter: &wgpu::Adapter, scene_format: wgpu::TextureFormat
 /// The window's GPU context: created first, so the startup screen can draw
 /// while the package loads, then handed to the renderer.
 pub struct Gpu {
-    surface: wgpu::Surface<'static>,
+    /// None while the game is in the background (`leave_window`).
+    surface: Option<wgpu::Surface<'static>>,
     /// What the surface was made from, to make it again once it is lost.
     instance: wgpu::Instance,
     window: SharedWindow,
@@ -191,7 +192,12 @@ pub struct Gpu {
     /// The adapter's description, for reports.
     name: String,
     memory_profile: WindowsGpuMemory,
+    /// The device is gone for good.
+    lost: Arc<AtomicBool>,
 }
+/// The longest a game on its way to the background waits for its last frames.
+const LAST_FRAMES: Duration = Duration::from_millis(500);
+
 impl Gpu {
     pub async fn new(window: SharedWindow, memory_profile: WindowsGpuMemory, code: &ReadyCode) -> R<Self> {
         Self::on(window, memory_profile, code, None).await
@@ -228,23 +234,59 @@ impl Gpu {
             desired_maximum_frame_latency: 2,
         };
         surface.configure(&device, &config);
-        Ok(Self { surface, instance, window, adapter, device, queue, programs, config, scene_format: format, scene_share: 1., name, memory_profile })
+        let lost = Arc::new(AtomicBool::new(false));
+        let gone = lost.clone();
+        device.set_device_lost_callback(move |_, _| gone.store(true, Ordering::Relaxed));
+        Ok(Self { surface: Some(surface), instance, window, adapter, device, queue, programs, config, scene_format: format, scene_share: 1., name, memory_profile, lost })
+    }
+    /// The game goes to the background: lets go of the window, once the GPU is through with it, and has no size until `enter_window`.
+    pub(super) fn leave_window(&mut self) {
+        // iOS stops the work of an app in the background, and counts it as failed.
+        self.wait();
+        self.surface = None;
+        (self.config.width, self.config.height) = (1, 1);
+    }
+    /// The game is back, in `window`, which may be another one than before. An error when it has to be drawn with a new device.
+    pub(super) fn enter_window(&mut self, window: SharedWindow) -> R<()> {
+        // Whether the system took the device away meanwhile shows with the next work it gets.
+        self.queue.submit([]);
+        self.wait();
+        if self.lost.load(Ordering::Relaxed) {
+            return Err("the GPU device was lost in the background".into());
+        }
+        let surface = self.instance.create_surface(window.clone()).map_err(|e| e.to_string())?;
+        if !surface.get_capabilities(&self.adapter).formats.contains(&self.config.format) {
+            return Err(format!("the new window has no {:?}", self.config.format));
+        }
+        let size = window.inner_size();
+        (self.config.width, self.config.height) = (size.width.max(1), size.height.max(1));
+        surface.configure(&self.device, &self.config);
+        (self.surface, self.window) = (Some(surface), window);
+        Ok(())
+    }
+    /// Whether the GPU is through with everything, for which it gets a moment.
+    pub(super) fn wait(&self) -> bool {
+        self.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: Some(LAST_FRAMES) }).is_ok()
     }
     /// Make the window surface again after it reported Lost, which
     /// configuring the old surface cannot recover (wgpu::CurrentSurfaceTexture::Lost).
     pub fn recreate_surface(&mut self) -> R<()> {
-        self.surface = self.instance.create_surface(self.window.clone()).map_err(|e| e.to_string())?;
-        self.surface.configure(&self.device, &self.config);
+        let surface = self.instance.create_surface(self.window.clone()).map_err(|e| e.to_string())?;
+        surface.configure(&self.device, &self.config);
+        self.surface = Some(surface);
         Ok(())
     }
     pub fn target(&self) -> Target<'_> {
-        Target { device: &self.device, queue: &self.queue, surface: &self.surface, config: &self.config }
+        Target { device: &self.device, queue: &self.queue, surface: self.surface(), config: &self.config }
+    }
+    fn surface(&self) -> &wgpu::Surface<'static> {
+        self.surface.as_ref().expect("nothing draws while the game is in the background")
     }
     pub fn resize(&mut self, width: u32, height: u32) {
         if width == 0 || height == 0 { return; }
         self.config.width = width;
         self.config.height = height;
-        self.surface.configure(&self.device, &self.config);
+        self.surface().configure(&self.device, &self.config);
     }
     pub(super) fn device(&self) -> &GpuDevice {
         &self.device
@@ -274,11 +316,11 @@ impl Gpu {
     }
     /// The surface texture to draw this frame; None to skip the frame.
     pub(super) fn acquire(&mut self) -> R<Option<wgpu::SurfaceTexture>> {
-        match self.surface.get_current_texture() {
+        match self.surface().get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => Ok(Some(t)),
             wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => Ok(None),
             wgpu::CurrentSurfaceTexture::Outdated => {
-                self.surface.configure(&self.device, &self.config);
+                self.surface().configure(&self.device, &self.config);
                 Ok(None)
             }
             wgpu::CurrentSurfaceTexture::Lost => {

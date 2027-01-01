@@ -179,6 +179,16 @@ impl Textures {
         self.patient = !wait;
     }
 
+    /// Every picture on the GPU.
+    pub(super) fn resident(&self) -> impl Iterator<Item = &wgpu::Texture> + Clone {
+        self.views.values().map(|(view, _)| view.texture())
+    }
+
+    /// Drops what the decoder is at; who still wants it asks again.
+    pub(super) fn stop_decoding(&mut self) {
+        self.ahead = None;
+    }
+
     fn is_coming(&self, id: &str) -> bool {
         self.coming.contains(id) && !self.bound.contains_key(id)
     }
@@ -404,6 +414,7 @@ impl TextureResidency {
         self.plan_revision = Some(update.revision);
         self.note_particles(s);
         textures.allowance.renew();
+        textures.ensure_together(gpu, package, &self.groups.missing_at_start());
         self.groups.advance(package, |id, limit, soon| match soon {
             true => textures.ensure_soon(gpu, package, id, limit),
             false => textures.ensure_now(gpu, package, id, limit),

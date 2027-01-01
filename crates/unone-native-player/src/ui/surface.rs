@@ -140,6 +140,16 @@ impl Surface {
         }
         Ok((drawn, wanted))
     }
+
+    /// Every picture it has on the GPU, and what it painted there itself.
+    pub(crate) fn pictures(&self) -> impl Iterator<Item = &wgpu::Texture> + Clone {
+        self.pictures.held().chain(self.tiles.textures()).chain(self.letters.textures())
+    }
+
+    pub(crate) fn stop_decoding(&mut self) {
+        self.pictures.stop_decoding();
+    }
+
     pub fn prepare(
         &mut self,
         device: &wgpu::Device,

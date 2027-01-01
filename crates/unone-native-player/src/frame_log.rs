@@ -81,7 +81,7 @@ impl FrameLog {
 
 /// What the system's GPU holds for this process; None where only the report can tell (`gpu_allocator`).
 #[cfg(target_vendor = "apple")]
-fn gpu_bytes() -> Option<usize> {
+pub(crate) fn gpu_bytes() -> Option<usize> {
     use objc2::{msg_send, runtime::AnyObject};
     unsafe extern "C" {
         fn MTLCreateSystemDefaultDevice() -> *mut AnyObject;

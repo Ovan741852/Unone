@@ -230,18 +230,17 @@ impl Launcher {
 
 // The startup screen's reactions to its host, shared by winit's event loop (below) and embed.rs.
 impl Launcher {
-    pub(crate) fn on_resumed(&mut self, event_loop: &dyn HostLoop) {
+    pub(crate) fn on_resumed(&mut self, event_loop: &dyn HostLoop) -> bool {
         crate::keep_awake();
         if self.stage == Stage::Running {
-            if let Some(app) = &mut self.app { app.on_resumed(event_loop); }
-            return;
+            return self.app.as_mut().is_some_and(|app| app.on_resumed(event_loop));
         }
         if self.window.is_none() {
             // Hidden until the startup screen's first frame, so the window never
             // shows blank while the GPU starts.
             match event_loop.create_window(window_attributes(self.size).with_visible(false)) {
                 Ok(window) => self.window = Some(window),
-                Err(error) => { self.error = Some(error); event_loop.exit(); return; }
+                Err(error) => { self.error = Some(error); event_loop.exit(); return false; }
             }
         }
         if self.gpu.is_none() && self.renderer.is_none() && let Some(window) = &self.window {
@@ -249,13 +248,27 @@ impl Launcher {
             let ready = self.loader.as_ref().and_then(|loader| ahead::take(loader.digest()));
             match pollster::block_on(Gpu::on(window.clone(), self.gpu_memory, &self.code, ready)) {
                 Ok(gpu) => { self.gpu = Some(gpu); self.painter.reset(); }
-                Err(error) => { self.error = Some(error); event_loop.exit(); return; }
+                Err(error) => { self.error = Some(error); event_loop.exit(); return false; }
             }
         }
         self.draw();
         if let Some(window) = &self.window {
             window.set_visible(true);
             window.request_redraw();
+        }
+        false
+    }
+    /// See `App::on_rested`.
+    pub(crate) fn on_rested(&mut self) {
+        match &mut self.app {
+            Some(app) if self.stage == Stage::Running => app.on_rested(),
+            _ => self.on_suspended(),
+        }
+    }
+    #[cfg(embedded)]
+    pub(crate) fn offer_pictures(&mut self) {
+        if let Some(app) = &mut self.app {
+            app.offer_pictures();
         }
     }
     pub(crate) fn on_suspended(&mut self) {
@@ -305,10 +318,10 @@ impl Launcher {
 }
 impl ApplicationHandler for Launcher {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        self.on_resumed(event_loop)
+        self.on_resumed(event_loop);
     }
     fn suspended(&mut self, _: &ActiveEventLoop) {
-        self.on_suspended()
+        self.on_rested()
     }
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
         self.on_window_event(event_loop, id, event)

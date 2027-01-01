@@ -8,36 +8,63 @@ use winit::{
     window::WindowId,
 };
 
-use super::{App, sight};
+use super::{App, Display, display::Resting, sight};
 use crate::{R, application, host::{HostLoop, SharedWindow, window_attributes}, keep_awake, render::Renderer};
 
 impl App {
-    pub(crate) fn on_resumed(&mut self, event_loop: &dyn HostLoop) {
+    /// True when the pictures of before are still there, the host's among them.
+    pub(crate) fn on_resumed(&mut self, event_loop: &dyn HostLoop) -> bool {
         keep_awake();
-        if self.display.is_none() && let Err(error) = self.open_display(event_loop) {
-            self.fail(error, event_loop);
-            return;
+        let kept = if self.display.is_some() { Ok(true) } else { self.open_display(event_loop) };
+        if kept.is_ok() {
+            // Back from a suspend (the window was dropped): leaving it paused froze
+            // the game after the app returned to the foreground.
+            self.pace.resume();
         }
-        // Back from a suspend (the window was dropped): leaving it paused froze
-        // the game after the app returned to the foreground.
-        self.pace.resume();
+        kept.unwrap_or_else(|error| {
+            self.fail(error, event_loop);
+            false
+        })
     }
 
-    fn open_display(&mut self, event_loop: &dyn HostLoop) -> R<()> {
+    /// Says whether the display goes on with the pictures of the last one.
+    fn open_display(&mut self, event_loop: &dyn HostLoop) -> R<bool> {
         let mut attributes = window_attributes(self.settings.window_size());
         if cfg!(target_os = "windows") && self.game.is_replay() {
             attributes = attributes.with_active(false);
         }
         let window: SharedWindow = event_loop.create_window(attributes)?;
+        if let Some(renderer) = self.resting.take().and_then(|resting| resting.back_in(window.clone())) {
+            return self.adopt(window, renderer).map(|()| true);
+        }
         let renderer = pollster::block_on(Renderer::new(window.clone(), self.game.package(), self.gpu_memory))?;
-        self.adopt(window, renderer)
+        self.adopt(window, renderer).map(|()| false)
     }
 
+    /// The app went to the background, and its window may go: what takes long to make again stays on the GPU.
+    pub(crate) fn on_rested(&mut self) {
+        if let Some(display) = self.leave_display() {
+            self.resting = Some(display.rest());
+        }
+    }
+
+    /// The system is about to stop the app. From now on it may take the pictures of a game at rest.
+    #[cfg(any(embedded, target_os = "macos"))]
+    pub(crate) fn offer_pictures(&mut self) {
+        self.resting.iter_mut().for_each(Resting::offer_pictures);
+    }
+
+    /// The game is out of sight for longer, or the memory is needed: nothing of it stays on the GPU.
     pub(crate) fn on_suspended(&mut self) {
+        self.leave_display();
+        self.resting = None;
+    }
+
+    fn leave_display(&mut self) -> Option<Display> {
         self.controls.hidden(sight(&self.game, &self.display));
-        self.display = None;
         self.pace.pause();
         self.audio.pause();
+        self.display.take()
     }
 
     pub(crate) fn on_window_event(&mut self, event_loop: &dyn HostLoop, id: WindowId, event: WindowEvent) {
@@ -87,34 +114,17 @@ impl App {
     }
 
     fn on_resized(&mut self, event_loop: &dyn HostLoop, size: PhysicalSize<u32>) {
-        self.keep_shape(size);
+        // A game that keeps its design shape holds the window to it.
+        let shaped = self.game.display().filter(|display| display.aspect == unone_engine::AspectMode::Keep && !self.game.is_replay());
+        if let (Some(shaped), Some(display)) = (shaped, &self.display) {
+            display.keep_shape(shaped.aspect_ratio(), size);
+        }
         if let Err(error) = self.game.set_viewport(size.width, size.height) {
             self.fail(error, event_loop);
             return;
         }
         if let Some(display) = &mut self.display {
             display.renderer.resize(size.width, size.height);
-        }
-    }
-
-    /// A game that keeps its design shape holds the window to it, following
-    /// the side the user dragged (a height-only drag sets the width); the
-    /// corrected size arrives as another Resized.
-    fn keep_shape(&self, size: PhysicalSize<u32>) {
-        let shaped = self.game.display().filter(|display| display.aspect == unone_engine::AspectMode::Keep);
-        let (Some(shaped), Some(display)) = (shaped, &self.display) else { return };
-        if size.width == 0 || size.height == 0 || self.game.is_replay() {
-            return;
-        }
-        let aspect = shaped.aspect_ratio();
-        let [was_width, was_height] = display.renderer.resolution();
-        let (width, height) = if size.width.abs_diff(was_width) >= size.height.abs_diff(was_height) {
-            (size.width, (f64::from(size.width) / aspect).round().max(1.0) as u32)
-        } else {
-            ((f64::from(size.height) * aspect).round().max(1.0) as u32, size.height)
-        };
-        if width.abs_diff(size.width) > 1 || height.abs_diff(size.height) > 1 {
-            display.window.request_inner_size(PhysicalSize::new(width, height));
         }
     }
 
@@ -127,10 +137,10 @@ impl App {
 
 impl ApplicationHandler for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        self.on_resumed(event_loop)
+        self.on_resumed(event_loop);
     }
     fn suspended(&mut self, _: &ActiveEventLoop) {
-        self.on_suspended()
+        self.on_rested()
     }
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
         self.on_window_event(event_loop, id, event)

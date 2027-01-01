@@ -102,6 +102,10 @@ impl Letters {
         Ok(Some((laid, others)))
     }
 
+    pub(super) fn textures(&self) -> impl Iterator<Item = &wgpu::Texture> + Clone {
+        self.shown.iter().chain(&self.next).map(|atlas| &atlas.sheet.texture)
+    }
+
     pub(super) fn sheet(&self) -> Option<&Sheet> {
         self.shown.as_ref().map(|atlas| &atlas.sheet)
     }

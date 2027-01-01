@@ -196,6 +196,11 @@ impl Tiles {
         (tile.own.is_some(), Instance::tile(surface, [x, y, w, h], window, strength))
     }
 
+    /// Every texture with leaves on it.
+    pub(super) fn textures(&self) -> impl Iterator<Item = &wgpu::Texture> + Clone {
+        self.atlas().into_iter().chain(self.held.values().filter_map(|tile| tile.own.as_ref())).map(|sheet| &sheet.texture)
+    }
+
     pub(super) fn atlas(&self) -> Option<&Sheet> {
         self.atlas.as_ref().map(|atlas| &atlas.sheet)
     }

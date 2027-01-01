@@ -1,6 +1,7 @@
 //! The native world renderer: the 3D world, 2D sprites, projected geometry,
 //! the post chain and UI drawn to the window surface each frame.
 pub(crate) mod ahead;
+mod away;
 mod assets;
 mod batches;
 mod capture;
@@ -96,6 +97,8 @@ pub struct Renderer {
     drawn: u64,
     /// Whether a player looks on (`play_live`).
     live: bool,
+    /// At rest, and the system may have taken the pictures.
+    offered: bool,
 }
 
 impl Renderer {
@@ -144,6 +147,7 @@ impl Renderer {
             pace: Pace::default(),
             drawn: 0,
             live: false,
+            offered: false,
             gpu,
             targets,
             textures,

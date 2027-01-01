@@ -21,6 +21,7 @@ const SMALL: f64 = 256. * 256.;
 pub(super) type Shown<'a> = BTreeMap<&'a str, [f64; 2]>;
 
 struct Picture {
+    texture: wgpu::Texture,
     group: wgpu::BindGroup,
     bytes: u64,
     used: u64,
@@ -277,8 +278,16 @@ impl Pictures {
         });
         let before = self.held.get(id).and_then(|picture| picture.painted.as_ref());
         let painted = painted.map(|size| before.map_or_else(|| Painted::new(size), |before| before.again(size)));
-        self.held.insert(id.to_owned(), Picture { group, bytes, used: self.turn, edition, painted });
+        self.held.insert(id.to_owned(), Picture { texture, group, bytes, used: self.turn, edition, painted });
         Ok(bytes)
+    }
+    /// Every picture on the GPU.
+    pub(super) fn held(&self) -> impl Iterator<Item = &wgpu::Texture> + Clone {
+        self.held.values().map(|picture| &picture.texture)
+    }
+    /// Drops what the decoder is at; the next frame asks again.
+    pub(super) fn stop_decoding(&mut self) {
+        self.ahead = None;
     }
     fn let_go(&mut self) {
         let mut idle: Vec<(u64, String, u64)> = self.held.iter().filter(|(_, p)| p.used != self.turn)

@@ -171,7 +171,7 @@ impl EmbeddedPlayer {
             exited: Cell::new(false),
             wanted,
         };
-        player.with(|launcher, run| launcher.on_resumed(run));
+        player.resume();
         match player.exited.get() {
             true => Err(player.launcher.current_error().unwrap_or_else(|| "EMBED_START_FAILED".into())),
             false => Ok(player),
@@ -213,12 +213,23 @@ impl EmbeddedPlayer {
             id,
         }));
     }
-    /// The app went to the background: the GPU surface is dropped, the game is kept.
+    /// The app went to the background: the view's surface goes, and the game is there at once when it comes back.
+    pub fn rest(&mut self) {
+        self.launcher.on_rested();
+    }
+    /// At rest, when the system is about to stop the app: from now on it may take the game's pictures if it needs their memory.
+    pub fn offer_pictures(&mut self) {
+        self.launcher.offer_pictures();
+    }
+    /// Something else is in front of the game: everything it has on the GPU goes, the game itself is kept.
     pub fn suspend(&mut self) {
         self.launcher.on_suspended();
     }
-    pub fn resume(&mut self) {
-        self.with(|launcher, run| launcher.on_resumed(run));
+    /// True when the pictures of before are still there, the host's among them.
+    pub fn resume(&mut self) -> bool {
+        let mut kept = false;
+        self.with(|launcher, run| kept = launcher.on_resumed(run));
+        kept
     }
     pub fn error(&self) -> Option<String> {
         self.launcher.current_error()
@@ -424,13 +435,27 @@ pub extern "C" fn unone_player_touch(player: *mut EmbeddedPlayer, id: u64, phase
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn unone_player_rest(player: *mut EmbeddedPlayer) {
+    if let Some(p) = unsafe { player.as_mut() } {
+        p.rest();
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn unone_player_offer_pictures(player: *mut EmbeddedPlayer) {
+    if let Some(p) = unsafe { player.as_mut() } {
+        p.offer_pictures();
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn unone_player_suspend(player: *mut EmbeddedPlayer) {
     if let Some(p) = unsafe { player.as_mut() } {
         p.suspend();
     }
 }
 
-/// Android gives a new window whenever the surface is created: hand it over between suspend and resume.
+/// Android gives a new window whenever the surface is created: hand it over between rest or suspend and resume.
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 pub extern "C" fn unone_player_set_window(player: *mut EmbeddedPlayer, window: *mut c_void) {
@@ -448,10 +473,8 @@ pub unsafe extern "C" fn unone_player_android_context(java_vm: *mut c_void, cont
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn unone_player_resume(player: *mut EmbeddedPlayer) {
-    if let Some(p) = unsafe { player.as_mut() } {
-        p.resume();
-    }
+pub extern "C" fn unone_player_resume(player: *mut EmbeddedPlayer) -> bool {
+    unsafe { player.as_mut() }.is_some_and(|p| p.resume())
 }
 
 /// The error that stopped the game, if any (free with unone_player_free_string), else null.
@@ -509,3 +532,6 @@ pub extern "C" fn unone_player_free_string(text: *mut c_char) {
         drop(unsafe { CString::from_raw(text) });
     }
 }
+
+#[cfg(all(test, target_os = "windows"))]
+mod tests;

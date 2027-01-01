@@ -131,6 +131,11 @@ impl AssetGroups {
         self.loaded.retain(|id, _| keep.contains(id));
     }
 
+    /// The pictures the first frame needs that are not loaded.
+    pub(crate) fn missing_at_start(&self) -> BTreeSet<String> {
+        self.startup.iter().filter(|id| !self.loaded.contains_key(*id) && !self.sounds.contains_key(*id)).cloned().collect()
+    }
+
     /// Load missing members. `picture` uploads one within the bytes left; its flag says the picture may come later.
     pub(crate) fn advance(&mut self, package: &Package, mut picture: impl FnMut(&str, u64, bool) -> R<Fetched>) -> R<()> {
         for id in self.startup.clone() {

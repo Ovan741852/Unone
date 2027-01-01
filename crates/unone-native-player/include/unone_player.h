@@ -75,12 +75,20 @@ bool unone_player_set_viewport(UnonePlayer *player, uint32_t width, uint32_t hei
                                double left, double top, double right, double bottom);
 // phase: 0 began, 1 moved, 2 ended, 3 cancelled. x, y in the view's physical pixels.
 void unone_player_touch(UnonePlayer *player, uint64_t id, uint32_t phase, double x, double y);
+// The app goes to the background. The view's surface is let go and nothing is drawn; pictures, text and programs stay on the
+// GPU, so that the game is there at once after resume.
+void unone_player_rest(UnonePlayer *player);
+// At rest, when the system is about to stop the app: from now on it may take the game's pictures if it needs their memory, where
+// it would otherwise end the app. Apple's systems do; nothing happens on the others.
+void unone_player_offer_pictures(UnonePlayer *player);
+// Something else takes the game's place for a while, or its memory is needed: nothing of it stays on the GPU. Also after rest.
 void unone_player_suspend(UnonePlayer *player);
-void unone_player_resume(UnonePlayer *player);
+// True when the pictures of before are still there. After false, set the images of unone_player_set_host_image again.
+bool unone_player_resume(UnonePlayer *player);
 #ifdef __ANDROID__
 // Before the first start: the JavaVM* and a global reference to the application's Context, which the sound output needs.
 void unone_player_android_context(void *java_vm, void *context);
-// Android takes the window away while the app is in the background. Suspend before it goes; when there is a new one, hand it
+// Android takes the window away while the app is in the background. Let it rest or suspend it before that; when there is a new one, hand it
 // over with this and resume.
 void unone_player_set_window(UnonePlayer *player, void *window);
 #endif

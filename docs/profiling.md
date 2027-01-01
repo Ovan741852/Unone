@@ -1214,6 +1214,19 @@ triangles, those with the most first, so it says which one a
 many copies of each level were drawn. `--capture-dir <new-directory>
 --capture-frame 150` keeps a picture of that frame alone, to compare two builds.
 
+### Back from the background
+
+`--away 250` (with `--offscreen`) sends the game to the background after that frame and brings it back at once. The player
+prints what was on the GPU before, what of it stayed, and how long the first frame after it took:
+
+```
+UNONE_AWAY after=250 gpu_mib=204 away_mib=191 kept=true first_frame_ms=9.1
+```
+
+`UNONE_AWAY=offer` lets the system take the pictures, as iOS may once the app sleeps, and `UNONE_AWAY=suspend` lets go of
+everything, as a host does that needs the memory. `UNONE_AWAY_SECONDS=10` stays
+away that long, to look at the process from outside (`footprint`). See [decision 0066](decisions/0066-a-game-in-the-background-keeps-its-pictures.md).
+
 What the player does by itself:
 
 - It draws a 3D world with at most two pixels to a point, as the Web player

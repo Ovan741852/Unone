@@ -32,6 +32,8 @@ pub(crate) struct Settings {
     pub(crate) gpu_times: bool,
     /// `--offscreen`, macOS: a measurement run that draws to no window.
     pub(crate) offscreen: bool,
+    /// `--away`: after this drawn frame of an offscreen run the game goes to the background and comes back.
+    pub(crate) away: Option<u64>,
     /// `--pixel-ratio`: physical pixels of a point there; 1 unless said.
     pub(crate) pixel_ratio: Option<f64>,
     /// `--frame-log`: a file that gets a line for every frame.
@@ -66,6 +68,7 @@ impl Settings {
                 if !(0.5..=8.).contains(&ratio) { return Err("INVALID_PIXEL_RATIO: use 0.5..8".into()); }
                 self.pixel_ratio = Some(ratio);
             }
+            "--away" => self.away = Some(v.parse().map_err(|_| "INVALID_AWAY")?),
             "--error-policy" => self.error_policy = Some(v.to_owned()),
             "--rules" => self.rules = Mode::parse(v).ok_or("INVALID_RULES: use auto, beside or inline")?,
             "--heap-dumps" => self.heap_dumps = Some(PathBuf::from(v)),
@@ -106,6 +109,9 @@ impl Settings {
         }
         if self.pixel_ratio.is_some() && !self.offscreen {
             return Err("PIXEL_RATIO_REQUIRES_OFFSCREEN: a window has its screen's".into());
+        }
+        if self.away.is_some() && !self.offscreen {
+            return Err("AWAY_REQUIRES_OFFSCREEN: a window goes to the background by itself".into());
         }
         if self.offscreen && self.frames == 0 && self.measure_seconds == 0. {
             return Err("OFFSCREEN_REQUIRES_LIMIT: set --frames or --seconds".into());
@@ -192,7 +198,7 @@ pub(crate) fn windows_gpu_memory(presentation: &Value) -> R<WindowsGpuMemory> {
 const WITH_VALUE: &[&str] = &[
     "--seconds", "--capture-dir", "--root", "--frames", "--warmup", "--seed", "--report", "--prewarm-ticks",
     "--width", "--height", "--input-sequence", "--spatial-backend", "--save", "--error-policy",
-    "--pixel-ratio", "--capture-frame", "--rules", "--frame-log", "--heap-dumps",
+    "--pixel-ratio", "--away", "--capture-frame", "--rules", "--frame-log", "--heap-dumps",
     "--ready-code", "--ready-code-sdk",
 ];
 

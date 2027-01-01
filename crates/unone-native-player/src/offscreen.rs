@@ -1,6 +1,6 @@
 //! A measurement run with no window (`--offscreen`, macOS): the frames go to a Metal layer nobody shows. A Mac that is
 //! locked, or reached over ssh, gives a window no frames, and its GPU is of the family the iPhone's is.
-use std::{cell::Cell, ptr::NonNull, sync::Arc};
+use std::{cell::Cell, ptr::NonNull, sync::Arc, time::{Duration, Instant}};
 
 use objc2::{class, msg_send, runtime::AnyObject};
 use winit::{
@@ -10,7 +10,7 @@ use winit::{
     window::{WindowAttributes, WindowId},
 };
 
-use crate::{App, R, host::{HostLoop, PlayerWindow, SharedWindow}};
+use crate::{App, R, frame_log::gpu_bytes, host::{HostLoop, PlayerWindow, SharedWindow}};
 
 struct Unseen {
     view: NonNull<AnyObject>,
@@ -68,11 +68,43 @@ pub(crate) fn run(app: &mut App) -> R<()> {
     let view: *mut AnyObject = unsafe { msg_send![class!(NSView), new] };
     let view = NonNull::new(view).ok_or("OFFSCREEN_VIEW_UNAVAILABLE")?;
     let window = Arc::new(Unseen { view, size, scale: settings.pixel_ratio.unwrap_or(1.) });
+    let mut away = settings.away;
     let frames = Frames { window, exited: Cell::new(false) };
     app.on_resumed(&frames);
     while !frames.exited.get() {
-        objc2::rc::autoreleasepool(|_| app.on_window_event(&frames, WindowId::dummy(), WindowEvent::RedrawRequested));
-        app.on_about_to_wait();
+        if away.is_some_and(|after| app.drawn() >= after) {
+            away = None;
+            go_away(app, &frames);
+        }
+        draw(app, &frames);
     }
     app.error().map_or(Ok(()), |error| Err(error.to_owned()))
+}
+
+fn draw(app: &mut App, frames: &Frames) {
+    objc2::rc::autoreleasepool(|_| app.on_window_event(frames, WindowId::dummy(), WindowEvent::RedrawRequested));
+    app.on_about_to_wait();
+}
+
+/// `--away`: to the background and back, and what that costs. With UNONE_AWAY=offer the system may take the pictures, with
+/// UNONE_AWAY=suspend nothing stays on the GPU. It stays away for UNONE_AWAY_SECONDS, for a look at its memory from outside.
+fn go_away(app: &mut App, frames: &Frames) {
+    let held = || gpu_bytes().unwrap_or_default() >> 20;
+    let (after, before) = (app.drawn(), held());
+    objc2::rc::autoreleasepool(|_| match std::env::var("UNONE_AWAY").as_deref() {
+        Ok("suspend") => app.on_suspended(),
+        Ok("offer") => {
+            app.on_rested();
+            app.offer_pictures();
+        }
+        _ => app.on_rested(),
+    });
+    if let Some(seconds) = std::env::var("UNONE_AWAY_SECONDS").ok().and_then(|text| text.parse().ok()) {
+        println!("UNONE_AWAY for {seconds} seconds");
+        std::thread::sleep(Duration::from_secs(seconds));
+    }
+    let (away, begun) = (held(), Instant::now());
+    let kept = app.on_resumed(frames);
+    draw(app, frames);
+    println!("UNONE_AWAY after={after} gpu_mib={before} away_mib={away} kept={kept} first_frame_ms={:.1}", begun.elapsed().as_secs_f64() * 1000.);
 }
