@@ -257,7 +257,7 @@ pub use systems::{
     describe as describe_system, search as search_systems,
 };
 pub use ui::{
-    UI_DESIGN_HEIGHT, UI_DESIGN_WIDTH, UiBackgroundScope, UiBudget, UiImageFit, UiImageQuad, UiInsets, UiNode, UiRect, UiSlice,
+    UI_DESIGN_HEIGHT, UI_DESIGN_WIDTH, UiBackgroundScope, UiBudget, UiImageFit, UiImageQuad, UiInsets, UiNode, UiRect, UiScroll, UiSlice,
     UiSliderAxis, UiSliderDrag, UiStyle, UiTextAlign, UiTextOverflow, UiTextShadow, UiTextWrap, UiTree, UiUsage, UiVerticalAlign,
     ui_contract,
 };

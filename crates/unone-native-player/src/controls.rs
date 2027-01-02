@@ -1,17 +1,19 @@
 //! What the player does: their devices, the game's UI and the app around it,
 //! gathered from window events into one input frame a tick. A replay brings
 //! its own frames and has no use for this.
-use std::collections::{BTreeMap, VecDeque};
+use std::{collections::{BTreeMap, VecDeque}, time::Instant};
 
 use unone_engine::{EscapeBehavior, InputFrame, PointerInput, UiTree, Vec2, WorldSnapshot};
-use winit::event::{KeyEvent, MouseButton, Touch, TouchPhase, WindowEvent};
+use winit::{event::{KeyEvent, MouseButton, MouseScrollDelta, Touch, TouchPhase, WindowEvent}, keyboard::PhysicalKey};
 
 use crate::{
     R, away::Away, gamepad,
     keyboard::{self, key_action},
-    mouse, physical, ui,
+    mouse, physical, render::Renderer, ui,
 };
 
+/// CSS pixels in a line of the wheel, as on the Web.
+const LINE: f64 = 24.;
 /// The mouse among the pointers; fingers count from 1.
 const MOUSE: u64 = 0;
 
@@ -143,9 +145,15 @@ impl Controls {
         Ok(input)
     }
 
-    /// Where a pointer of the game's own is drawn.
+    /// The mouse in pixels while it is over the window; None once a finger plays.
     pub(crate) fn mouse(&self) -> Option<[f64; 2]> {
         self.mouse
+    }
+
+    /// Tells the renderer what the player does to the picture: how far the lists are scrolled, and where a pointer of the
+    /// game's own is drawn.
+    pub(crate) fn show(&self, renderer: &mut Renderer) {
+        renderer.follow_player(self.mouse(), self.ui.offsets());
     }
 
     /// Lets go of everything held.
@@ -158,6 +166,32 @@ impl Controls {
         self.held = Default::default();
         self.world_edges.clear();
         self.world_owner = None;
+    }
+}
+
+/// What the player scrolls. The game is not asked: a list moves between its ticks too, and while it stands still.
+impl Controls {
+    /// A frame comes: a list that was let go glides on.
+    pub(crate) fn scroll(&mut self, sight: Sight, now: Instant) {
+        let Some(view) = sight.window else { return };
+        let mouse = self.mouse.map(|at| sight.percent(at));
+        self.ui.scroll(sight.ui(), view.css(), mouse, now);
+    }
+
+    /// The rows that long lists need and the page lacks. Each is named once.
+    pub(crate) fn lacking_rows(&mut self) -> Vec<ui::Rows> {
+        self.ui.lacking_rows()
+    }
+
+    fn wheel(&mut self, delta: MouseScrollDelta, sight: Sight) {
+        let Some(view) = sight.window else { return };
+        let (way, unit) = physical::turned(delta, view.scale);
+        let line = if unit == "line" { LINE } else { 1. };
+        let stage = view.css();
+        let scrolls = self.ui.wheel(self.cursor, [0, 1].map(|axis| way[axis] * line / stage[axis] * 100.));
+        if let Some(rows) = self.rows(sight) {
+            rows.wheel(delta, scrolls);
+        }
     }
 }
 
@@ -215,11 +249,7 @@ impl Controls {
             WindowEvent::CursorMoved { position, .. } => self.cursor_moved([position.x, position.y], sight),
             WindowEvent::CursorLeft { .. } => self.mouse = None,
             WindowEvent::MouseInput { button, state, .. } => self.mouse_button(button, state.is_pressed(), sight),
-            WindowEvent::MouseWheel { delta, .. } => {
-                if let Some(rows) = self.rows(sight) {
-                    rows.wheel(delta);
-                }
-            }
+            WindowEvent::MouseWheel { delta, .. } => self.wheel(delta, sight),
             WindowEvent::ModifiersChanged(now) => {
                 if let Some(rows) = self.rows(sight) {
                     rows.set_modifiers(now.state());
@@ -255,10 +285,14 @@ impl Controls {
     }
 
     fn key(&mut self, event: &KeyEvent, sight: Sight) {
-        if let Some(rows) = self.rows(sight) {
-            rows.key(event);
-        }
         let pressed = event.state.is_pressed();
+        let scrolls = pressed && matches!(event.physical_key, PhysicalKey::Code(key) if self.ui.key(key));
+        if let Some(rows) = self.rows(sight) {
+            rows.key(event, scrolls);
+        }
+        if scrolls {
+            return;
+        }
         if let Some(action) = key_action(event.physical_key) {
             // Always accept a release, including an Escape held while
             // the game switches back to the legacy quit policy.
@@ -328,7 +362,7 @@ impl Controls {
 
     fn release(&mut self, id: u64, at: [f64; 2], cancelled: bool, sight: Sight) {
         let shared = self.ui.shares(id);
-        let captured = if cancelled { self.ui.cancel(id) } else { self.ui.up_at(id, at[0], at[1]) };
+        let captured = if cancelled { self.ui.cancel(id) } else { self.ui.up_at(sight.ui(), id, at[0], at[1]) };
         if (!captured || shared) && self.world_owner == Some(id) {
             self.world_owner = None;
             self.point_world(sight.aim(at, false), true);

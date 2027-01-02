@@ -4,7 +4,7 @@
 use std::{collections::{BTreeMap, VecDeque}, time::Instant};
 
 use serde_json::{Value, json};
-use winit::{event::MouseButton, keyboard::{KeyCode, KeyLocation, ModifiersState, PhysicalKey}};
+use winit::{event::{MouseButton, MouseScrollDelta}, keyboard::{KeyCode, KeyLocation, ModifiersState, PhysicalKey}};
 
 use crate::R;
 
@@ -28,6 +28,10 @@ impl View {
     fn json(self, revision: u64) -> Value {
         json!({"revision":revision,"width":self.width,"height":self.height,"rect_left":0,"rect_top":0,
             "css_width":f64::from(self.width)/self.scale,"css_height":f64::from(self.height)/self.scale,"device_pixel_ratio":self.scale})
+    }
+    /// Its size in CSS pixels.
+    pub(crate) fn css(self) -> [f64; 2] {
+        [self.width, self.height].map(|side| f64::from(side.max(1)) / self.scale)
     }
     fn valid(self) -> bool {
         (1..=32768).contains(&self.width) && (1..=32768).contains(&self.height) && self.scale > 0. && self.scale <= 16.
@@ -61,6 +65,15 @@ pub(crate) fn mouse_button(button: MouseButton) -> Option<(i8, u8)> {
         MouseButton::Back => Some((3, 8)),
         MouseButton::Forward => Some((4, 16)),
         MouseButton::Other(_) => None,
+    }
+}
+
+/// How far a turn of the wheel goes to the right and down, and whether in lines or in CSS pixels. A wheel step counts
+/// three lines, as in browsers; both point the other way there.
+pub(crate) fn turned(delta: MouseScrollDelta, scale: f64) -> ([f64; 2], &'static str) {
+    match delta {
+        MouseScrollDelta::LineDelta(x, y) => ([x, y].map(|way| f64::from(way) * -3.), "line"),
+        MouseScrollDelta::PixelDelta(p) => ([-p.x / scale, -p.y / scale], "pixel"),
     }
 }
 
@@ -238,33 +251,31 @@ impl Queue {
         let Some(button) = mouse_button(button) else { return };
         if down { self.down(Source::Mouse, button, self.mouse_at, engine_ui) } else { self.up(Source::Mouse, button, self.mouse_at) }
     }
-    /// A wheel step counts three lines, as in browsers; both deltas point the other way there.
-    pub(crate) fn wheel(&mut self, delta: winit::event::MouseScrollDelta) {
+    /// `engine_ui`: the game's UI scrolled with it.
+    pub(crate) fn wheel(&mut self, delta: MouseScrollDelta, engine_ui: bool) {
         let (Some(point), Some(view)) = (self.point(self.mouse_at), self.view) else { return };
-        let (x, y, unit) = match delta {
-            winit::event::MouseScrollDelta::LineDelta(x, y) => (f64::from(x) * -3., f64::from(y) * -3., "line"),
-            winit::event::MouseScrollDelta::PixelDelta(p) => (-p.x / view.scale, -p.y / view.scale, "pixel"),
-        };
+        let ([x, y], unit) = turned(delta, view.scale);
         let row = json!({"delta_x":x,"delta_y":y,"delta_z":0,"unit":unit,"point":point,"modifiers":self.modifiers()});
-        self.push("wheel", "game", "browser", row);
+        self.push("wheel", if engine_ui { "engine_ui" } else { "game" }, "browser", row);
     }
 
-    pub(crate) fn key(&mut self, event: &winit::event::KeyEvent) {
+    /// `engine_ui`: the game's UI scrolled with it.
+    pub(crate) fn key(&mut self, event: &winit::event::KeyEvent, engine_ui: bool) {
         let location = match event.location {
             KeyLocation::Standard => 0,
             KeyLocation::Left => 1,
             KeyLocation::Right => 2,
             KeyLocation::Numpad => 3,
         };
-        self.key_edge(key_code(event.physical_key), location, event.state.is_pressed(), event.repeat);
+        self.key_edge(key_code(event.physical_key), location, event.state.is_pressed(), event.repeat, engine_ui);
     }
-    fn key_edge(&mut self, code: String, location: u8, down: bool, repeat: bool) {
+    fn key_edge(&mut self, code: String, location: u8, down: bool, repeat: bool, engine_ui: bool) {
         let key = (code, location);
         if down && !repeat {
-            self.keys.insert(key.clone(), "game");
+            self.keys.insert(key.clone(), if engine_ui { "engine_ui" } else { "game" });
         }
         // A release or repeat of a press this run never saw stays the host's.
-        let route = self.keys.get(&key).copied().unwrap_or("host_ui");
+        let route = if engine_ui { "engine_ui" } else { self.keys.get(&key).copied().unwrap_or("host_ui") };
         if !down {
             self.keys.remove(&key);
         }
@@ -320,18 +331,31 @@ mod tests {
         assert_eq!(rows[0]["point"]["viewport"]["css_width"].as_f64(), Some(400.));
     }
     #[test]
+    fn what_scrolls_a_list_is_not_the_games() {
+        let mut q = queue();
+        q.moved(Source::Mouse, [1., 1.]);
+        rows(&mut q);
+        q.wheel(MouseScrollDelta::LineDelta(0., 1.), true);
+        q.key_edge("PageDown".into(), 0, true, false, true);
+        q.key_edge("PageDown".into(), 0, true, true, true);
+        q.key_edge("PageDown".into(), 0, false, false, false);
+        q.key_edge("PageDown".into(), 0, true, false, false);
+        assert_eq!(brief(&rows(&mut q)), ["wheel engine_ui", "key down engine_ui", "key down engine_ui", "key up engine_ui", "key down game"]);
+    }
+
+    #[test]
     fn a_reset_ends_what_is_held_without_inventing_releases() {
         let mut q = queue();
         q.down(Source::Touch(1), (0, 1), [1., 1.], false);
-        q.key_edge("KeyA".into(), 0, true, false);
+        q.key_edge("KeyA".into(), 0, true, false, false);
         rows(&mut q);
         q.focus(false);
         q.reset("blur");
         q.moved(Source::Touch(1), [2., 2.]);
         q.up(Source::Touch(1), (0, 1), [2., 2.]);
-        q.key_edge("KeyA".into(), 0, true, true);
-        q.key_edge("KeyA".into(), 0, false, false);
-        q.key_edge("KeyA".into(), 0, true, false);
+        q.key_edge("KeyA".into(), 0, true, true, false);
+        q.key_edge("KeyA".into(), 0, false, false, false);
+        q.key_edge("KeyA".into(), 0, true, false, false);
         assert_eq!(brief(&rows(&mut q)), ["focus control", "reset blur control", "pointer move host_ui", "pointer up host_ui",
             "key down host_ui", "key up host_ui", "key down game"]);
     }
@@ -344,7 +368,7 @@ mod tests {
         q.mouse_button(MouseButton::Right, true, false);
         q.mouse_button(MouseButton::Left, false, false);
         q.mouse_button(MouseButton::Right, false, false);
-        q.wheel(winit::event::MouseScrollDelta::LineDelta(0., 1.));
+        q.wheel(MouseScrollDelta::LineDelta(0., 1.), false);
         let rows = rows(&mut q);
         assert_eq!(brief(&rows), ["pointer move game", "pointer down game", "pointer move game", "pointer move game", "pointer up game", "wheel game"]);
         assert_eq!(rows[..5].iter().map(|r| r["buttons"].as_u64().unwrap()).collect::<Vec<_>>(), [0, 1, 3, 2, 0]);

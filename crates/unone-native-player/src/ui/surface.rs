@@ -4,7 +4,7 @@
 //! order, one instanced call per run on the same texture (see `runs`).
 use unone_engine::{UiCursor, UiNode, UiTree};
 
-use super::{by_line::by_line, ensure_images_supported, kept_batches::{written_out, Contents}, leaves, letters::Letters, looks::{live_leaves, shows, Live, Look, Tiled}, paints::{Paint, Paints}, pictures::{self, Pictures, Shown}, pointer::{Canvas, Pointer}, quads::{shape, Instance, Sheets, INSTANCE_BYTES}, raster::Rasterizer, runs::{Drawing, Run, Source}, tiles::{Tiles, Workshop}};
+use super::{by_line::by_line, ensure_images_supported, kept_batches::{written_out, Contents}, letters::Letters, looks::{live_leaves, shows, Live, Look, Tiled}, page::{self, Cut, Leaf, Offsets}, paints::{Paint, Paints}, pictures::{self, Pictures, Shown}, pointer::{Canvas, Pointer}, quads::{shape, Instance, Sheets, INSTANCE_BYTES}, raster::Rasterizer, runs::{Drawing, Run, Source}, tiles::{Tiles, Workshop}};
 use crate::{render::memory::kept, Package, R, beside::Allowance, gpu_code::GpuDevice};
 
 /// A leaf by its place in the tree, and each quad of it with what it samples (nothing for a coloured box).
@@ -18,10 +18,11 @@ struct Page {
     children: Vec<UiNode>,
     contents: Contents,
     size: [u32; 2],
+    offsets: Offsets,
 }
 impl Page {
-    fn is(&self, tree: &UiTree, contents: &Contents, size: [u32; 2]) -> bool {
-        self.size == size && self.children == tree.children && self.contents.len() == contents.len()
+    fn is(&self, tree: &UiTree, contents: &Contents, size: [u32; 2], offsets: &Offsets) -> bool {
+        self.size == size && self.offsets == *offsets && self.children == tree.children && self.contents.len() == contents.len()
             && self.contents.iter().zip(contents).all(|((id, was), (now_id, now))| id == now_id && was.revision() == now.revision())
     }
 }
@@ -36,6 +37,8 @@ pub struct Surface {
     instance_bytes: u64,
     runs: Vec<Run>,
     page: Option<Page>,
+    /// How far its lists are scrolled.
+    offsets: Offsets,
     pointer: Pointer,
     /// How many frames in a row the page was not ready; None when it is.
     waiting: Option<u32>,
@@ -60,6 +63,7 @@ impl Surface {
             instance_bytes: 0,
             runs: Vec::new(),
             page: None,
+            offsets: Offsets::default(),
             pointer: Pointer::new(device),
             waiting: None,
             allowance: Allowance::endless(),
@@ -152,6 +156,11 @@ impl Surface {
         self.pictures.stop_decoding();
     }
 
+    /// How far the lists of the next page are scrolled.
+    pub(crate) fn scrolled(&mut self, offsets: &Offsets) {
+        if self.offsets != *offsets { self.offsets.clone_from(offsets); }
+    }
+
     pub fn prepare(
         &mut self,
         device: &wgpu::Device,
@@ -175,13 +184,13 @@ impl Surface {
         let size = [width.clamp(1, limit), height.clamp(1, limit)];
         for id in self.raster.arrived(package)? { self.show_again(&id); }
         let rested = self.letters.rest();
-        if !rested && self.waiting.is_none() && self.pictures.settled() && self.page.as_ref().is_some_and(|page| page.is(tree, contents, size)) {
+        if !rested && self.waiting.is_none() && self.pictures.settled() && self.page.as_ref().is_some_and(|page| page.is(tree, contents, size, &self.offsets)) {
             return Ok(());
         }
         let start = std::time::Instant::now();
-        self.page = None;
-        self.lay_out(device, queue, &written_out(tree, contents), size, package)?;
-        self.page = Some(Page { children: tree.children.clone(), contents: contents.clone(), size });
+        let moves = self.page.take().is_some_and(|page| self.offsets.moved_from(&page.offsets));
+        self.lay_out(device, queue, &written_out(tree, contents), size, package, moves)?;
+        self.page = Some(Page { children: tree.children.clone(), contents: contents.clone(), size, offsets: self.offsets.clone() });
         self.raster_ms = start.elapsed().as_secs_f64() * 1000.;
         Ok(())
     }
@@ -216,19 +225,18 @@ impl Surface {
         pass.set_pipeline(self.paints.of(Paint::Any));
         self.pointer.draw(pass);
     }
-    /// Raster what looks different from before, and place every leaf.
-    fn lay_out(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, tree: &UiTree, size: [u32; 2], package: &Package) -> R<()> {
+    /// Raster what looks different from before, and place every leaf. `moves`: a list is being scrolled.
+    fn lay_out(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, tree: &UiTree, size: [u32; 2], package: &Package, moves: bool) -> R<()> {
         ensure_images_supported(tree)?;
-        let leaves = leaves(tree);
-        if leaves.iter().any(|n| matches!(n, UiNode::ScrollView { .. })) {
-            return Err("UI_HOST_CAPABILITY_UNSUPPORTED: scroll_view currently requires the Web scroll host; native scrolling is not implemented".into());
-        }
-        let leaves = by_line(&self.raster, leaves, size)?;
-        let mut live = live_leaves(leaves.iter().map(AsRef::as_ref).collect(), size);
+        let page = page::Page::of(tree, &self.offsets.on_pixels(size));
+        let leaves = by_line(&self.raster, page.leaves.into_iter().filter(Leaf::shows).collect(), size)?;
+        let cuts: Vec<_> = leaves.iter().map(|leaf| leaf.cut_on(size)).collect();
+        let mut live = live_leaves(leaves.iter().zip(&cuts).map(|(leaf, cut)| (&*leaf.node, cut.is_some())).collect(), size);
         self.raster.catalog_mut().wait_only_for(|id| live.iter().any(|leaf| shows(leaf.node, id)));
-        // What is on the screen stays until the new page is whole: neither a halt nor a page with holes.
+        // What is on the screen stays until the new page is whole: neither a halt nor a page with holes. A list follows the
+        // finger all the same, and the pictures of the rows that come in follow when they are there.
         let waited = self.waiting.take().map_or(1, |frames| frames + 1);
-        let stays = waited <= PATIENCE && !self.runs.is_empty();
+        let stays = waited <= PATIENCE && !self.runs.is_empty() && !moves;
         if !self.read_images(&live, package)? {
             self.waiting = Some(waited);
             if stays { return Ok(()); }
@@ -255,7 +263,7 @@ impl Surface {
         drawn.extend(words.into_iter().map(|(index, letters)| (index, letters.into_iter().map(|letter| (Some(Source::Letters), letter)).collect())));
         drawn.sort_by_key(|(index, _)| *index);
         self.upload_bytes += self.tiles.raster(Workshop { device, queue, sheets: &self.sheets }, &self.raster, &live, size)?;
-        let data = self.instances_and_runs(live, drawn, size);
+        let data = self.instances_and_runs(live, drawn, &cuts, size);
         self.upload_instances(device, queue, &data);
         Ok(())
     }
@@ -277,20 +285,24 @@ impl Surface {
         let read = self.raster.ensure_image(package, id);
         Ok(self.raster.catalog().leave_out(read)?.unwrap_or(true))
     }
-    /// Instances in leaf order, and the draw runs rebuilt alongside.
-    fn instances_and_runs(&mut self, live: Vec<Tiled>, drawn: Vec<Drawn>, size: [u32; 2]) -> Vec<Instance> {
+    /// Instances in leaf order, each cut where its scroll view ends, and the draw runs rebuilt alongside.
+    fn instances_and_runs(&mut self, live: Vec<Tiled>, drawn: Vec<Drawn>, cuts: &[Option<Cut>], size: [u32; 2]) -> Vec<Instance> {
         let mut drawing = Drawing::new(size, live.len() + drawn.len());
+        let mut push = |index: usize, source, instance: Instance| {
+            let seen = cuts[index].map_or(Some(instance), |cut| instance.within(cut, size));
+            if let Some(instance) = seen { drawing.push(source, instance); }
+        };
         let mut pictures = drawn.into_iter().peekable();
         for item in live {
-            while let Some((_, list)) = pictures.next_if(|(index, _)| *index < item.leaf.index) {
-                for (source, instance) in list { drawing.push(source, instance); }
+            while let Some((index, list)) = pictures.next_if(|(index, _)| *index < item.leaf.index) {
+                for (source, instance) in list { push(index, source, instance); }
             }
-            let slot = item.leaf.slot.clone();
+            let (index, slot) = (item.leaf.index, item.leaf.slot.clone());
             let (own, instance) = self.tiles.lay(item, size);
-            drawing.push(Some(if own { Source::Own(slot) } else { Source::Atlas }), instance);
+            push(index, Some(if own { Source::Own(slot) } else { Source::Atlas }), instance);
         }
-        for (_, list) in pictures {
-            for (source, instance) in list { drawing.push(source, instance); }
+        for (index, list) in pictures {
+            for (source, instance) in list { push(index, source, instance); }
         }
         let (data, runs) = drawing.done();
         self.runs = runs;
@@ -402,6 +414,73 @@ mod tests {
             assert_eq!(prepare(20), (2048, 18), "room for all, and the two that were there are carried over");
             assert_eq!(prepare(1), (1024, 0), "small again for one, which is carried over too");
             assert_eq!(prepare(2), (1024, 1));
+        });
+    }
+
+    /// A list, down to the edge of the surface, of everything a page draws in another way: a box, a picture, words, words with a shadow in a box, a paragraph.
+    fn list_of_all(rows: usize) -> unone_engine::UiTree {
+        let children: Vec<_> = (0..rows).flat_map(|row| {
+            let at = |x: f64, width: f64, height: f64| serde_json::json!({"x": x, "y": row as f64 * 26. + 1., "width": width, "height": height});
+            [
+                serde_json::json!({"kind": "panel", "id": format!("box{row}"), "rect": at(1., 20., 22.), "style": {"background": [0.2, 0.5, 0.3, 1], "border_width": 0.8, "border_color": [1, 1, 0, 1], "border_radius": 4}}),
+                serde_json::json!({"kind": "image", "id": format!("picture{row}"), "asset": "texture://beam", "fit": "contain", "rect": at(22., 12., 22.)}),
+                serde_json::json!({"kind": "text", "id": format!("words{row}"), "text": format!("Row {row}"), "rect": at(35., 14., 10.), "style": {"font_size": 6}}),
+                serde_json::json!({"kind": "button", "id": format!("buy{row}"), "action": "buy", "text": "Buy", "rect": at(50., 14., 20.), "style": {"font_size": 6, "background": [0.6, 0.1, 0.1, 1], "border_radius": 3}}),
+                serde_json::json!({"kind": "text", "id": format!("note{row}"), "text": "a note of\nthree\nlines", "rect": at(65., 14., 24.), "style": {"font_size": 6}}),
+            ]
+        }).collect();
+        unone_engine::UiTree::from_json(serde_json::json!({"kind": "screen", "id": "s", "node": "s", "children": [
+            {"kind": "scroll_view", "id": "all", "rect": {"x": 10, "y": 1, "width": 75, "height": 74}, "children": children, "scroll": {}}]})).unwrap()
+    }
+
+    #[test]
+    #[ignore = "requires a native GPU; run explicitly on a verified host"]
+    fn gpu_a_list_shows_its_rows_cut_at_its_edges_and_nothing_beyond_them() {
+        pollster::block_on(async {
+            let (device, queue, package, mut surface) = super::super::pictures::tests::beam().await;
+            let (tree, size) = (list_of_all(8), [512, 256]);
+            let mut offsets = super::Offsets::default();
+            for to in [0., 3.7, 17., 30.2, 1e9] {
+                offsets.set("all", [0., to]);
+                surface.scrolled(&offsets);
+                surface.prepare(&device, &queue, Some(&tree), &Contents::new(), size[0], size[1], &package).unwrap();
+                let seen = super::super::tests::drawn_over_blue(&device, &queue, &surface).await;
+                // The same rows where they lie now, in no list.
+                let page = super::page::Page::of(&tree, &offsets.on_pixels(size));
+                let [left, top, right, bottom] = page.leaves[0].cut_on(size).unwrap().map(|edge| edge as usize);
+                let mut free = tree.clone();
+                free.children = page.leaves.iter().map(|leaf| leaf.node.clone().into_owned()).collect();
+                let mut other = super::Surface::new(&device.clone().into(), wgpu::TextureFormat::Rgba8UnormSrgb, &package).unwrap();
+                other.prepare(&device, &queue, Some(&free), &Contents::new(), size[0], size[1], &package).unwrap();
+                let whole = super::super::tests::drawn_over_blue(&device, &queue, &other).await;
+                let mut painted = 0;
+                for (at, (pixel, expected)) in seen.chunks_exact(4).zip(whole.chunks_exact(4)).enumerate() {
+                    let (x, y) = (at % 512, at / 512);
+                    let expected = if (left..right).contains(&x) && (top..bottom).contains(&y) { expected } else { &[0, 0, 255, 255] };
+                    painted += usize::from(pixel != [0, 0, 255, 255]);
+                    assert!(pixel.iter().zip(expected).all(|(a, b)| a.abs_diff(*b) <= 2), "scrolled to {to}, at {x} {y}: {pixel:?} for {expected:?}");
+                }
+                assert!(painted > 10_000, "{painted}");
+            }
+        });
+    }
+
+    #[test]
+    #[ignore = "requires a native GPU; run explicitly on a verified host"]
+    fn gpu_a_list_that_scrolls_paints_no_row_again() {
+        pollster::block_on(async {
+            let (device, queue, package, mut surface) = super::super::pictures::tests::beam().await;
+            let (tree, mut offsets) = (list_of_all(40), super::Offsets::default());
+            let mut uploads = Vec::new();
+            for frame in 0..60 {
+                offsets.set("all", [0., f64::from(frame)]);
+                surface.scrolled(&offsets);
+                surface.prepare(&device, &queue, Some(&tree), &Contents::new(), 1600, 800, &package).unwrap();
+                uploads.push((surface.upload_bytes(), surface.raster_ms()));
+            }
+            uploads.sort_by_key(|(bytes, _)| *bytes);
+            assert!(uploads[30].0 < 20_000, "most frames only say where the rows are: {uploads:?}");
+            assert!(uploads[50].0 < 200_000, "{uploads:?}");
         });
     }
 

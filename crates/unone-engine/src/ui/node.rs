@@ -316,8 +316,8 @@ impl UiNode {
                     child.leaf_nodes(output);
                 }
             }
-            // Legacy render/layout backends must not mistake local content for
-            // stage coordinates. The scroll viewport is an explicit capability.
+            // What is in a scroll view has coordinates of its own; a player that
+            // knows how far it is scrolled places it (docs/ui-scroll.md).
             Self::ScrollView { .. } => output.push(self),
             _ => output.push(self),
         }

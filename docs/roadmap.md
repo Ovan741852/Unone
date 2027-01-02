@@ -132,7 +132,7 @@ Stable IDs are retained for existing references, not a competing priority order.
 
 | ID | Gap | Current limitation |
 |---|---|---|
-| 28 | Native UI | Native wgpu renders ordinary non-DOM UI, images/static SVG and text fields; [scroll views/virtualization](ui-scroll.md) reject with `UI_HOST_CAPABILITY_UNSUPPORTED`, and [text editing/IME](ui-text-input.md) is Web-only. Native cursor presentation, editing and device/whole-game acceptance remain open. Windows SVG fixture/SDK evidence is [recorded](reviews/2026-09-10-svg-sdk.md). ID 28 replaces the former duplicate 16; reliability item 16 keeps its original identity. |
+| 28 | Native UI | Native wgpu renders ordinary non-DOM UI, images/static SVG, text fields and [scroll views/virtualization](ui-scroll.md); [text editing/IME](ui-text-input.md) is Web-only. Native cursor presentation, editing and device/whole-game acceptance remain open. Windows SVG fixture/SDK evidence is [recorded](reviews/2026-09-10-svg-sdk.md). ID 28 replaces the former duplicate 16; reliability item 16 keeps its original identity. |
 | 17 | Native textures | Native sprite/mesh/UI texture decoding and GPU upload are implemented; it no longer draws only procedural sprite shapes. See [native asset loading](native-asset-loading.md). Remaining work concerns decoder/material parity, large-asset costs and target-specific visual evidence. |
 | 18 | Native/mobile Spine and Effekseer | Actual presentation is Web-only; semantic state is not playback. |
 | 19 | iOS host | ABI exists; implementation and device evidence are absent. |

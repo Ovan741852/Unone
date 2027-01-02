@@ -8,12 +8,14 @@ mod input;
 mod kept_batches;
 mod letters;
 mod looks;
+mod page;
 mod paints;
 mod pictures;
 mod pointer;
 mod quads;
 mod raster;
 mod runs;
+mod scroll;
 mod shelves;
 mod surface;
 mod svg;
@@ -25,16 +27,11 @@ use unone_engine::{UiNode, UiTree};
 
 pub(crate) use svg::{parse_static_svg, validate_svg};
 pub use input::PointerRouter;
+pub(crate) use page::Offsets;
+pub(crate) use scroll::Rows;
 pub use surface::Surface;
 pub(crate) use text::{escape, measure_text, wrap_lines};
 
-fn leaves(tree: &UiTree) -> Vec<&UiNode> {
-    let mut out = Vec::new();
-    for n in &tree.children {
-        n.leaf_nodes(&mut out);
-    }
-    out
-}
 /// Whether a leaf shows a runtime data texture, which this UI cannot read.
 fn names_data_texture(node: &UiNode) -> bool {
     let data = |asset: &str| asset.starts_with("data-texture://");

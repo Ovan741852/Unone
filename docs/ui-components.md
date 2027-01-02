@@ -410,11 +410,11 @@ Both the module and themed kit expose the same existing helpers. For example,
 uses the same options as `api.ui.scrollView`. The legacy `api.ui.scrollView`,
 `virtualList` and `virtualGrid` entrypoints remain compatible. Container wrappers
 have no theme `style`; virtual `renderItem` callbacks remain UI-pure, use stable
-keys and return local nodes. Scrolling does not run `Game.update`. Current
-native/legacy DOM hosts reject scrolling explicitly; package wrappers do not
-expand host support.
+keys and return local nodes. Scrolling does not run `Game.update`. The Web and the
+native player scroll by the same rules; the legacy DOM host rejects scrolling
+explicitly.
 
-Scroll helpers support optional drag inertia on the official Web host:
+Scroll helpers support optional drag inertia:
 
 ```luau
 local list = ui.scrollView({id="help",viewport={left=10,top=10,width=80,height=60},

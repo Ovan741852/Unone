@@ -90,7 +90,8 @@ fn ui_declaration() -> Value {
             "required_host": "official-web"
         },
         "cursor": {"supported": true, "kinds": ["default", "hidden", "image"], "images": ["png", "jpeg", "webp", "ktx2"]},
-        "nodes": ["text", "button", "image", "panel", "slider", "combobox", "component"],
+        "nodes": ["text", "button", "image", "panel", "slider", "combobox", "component", "scroll_view"],
+        "scroll": {"supported": true, "virtual_rows": true, "inertia": true, "by": ["touch", "mouse", "wheel", "keys"], "scroll_bar": false},
         "images": ["png", "jpeg", "webp", "ktx2", "svg-static"],
         "input": "mouse/touch semantic down-up; rectangular reverse-order hit testing",
         "font": "system fallback or packaged presentation.ui.fonts TTF/OTF family/weight aliases; legacy font_source supported",

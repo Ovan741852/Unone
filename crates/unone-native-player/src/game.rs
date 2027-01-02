@@ -238,6 +238,27 @@ impl Game {
         self.snapshot = self.rules.ask(|game| game.runtime.observe());
     }
 
+    /// Brings the lists to where the player has scrolled them, and asks for the rows that come into view there. No tick runs
+    /// for that; while one is under way the rows wait for the next frame. In a released game a list whose rows fail stays
+    /// as it is, and the game goes on.
+    pub(crate) fn scroll(&mut self, controls: &mut Controls, window: Option<View>, now: Instant) -> R<()> {
+        controls.scroll(Sight { snapshot: &self.snapshot, window }, now);
+        if self.is_ticking() {
+            return Ok(());
+        }
+        let rows = controls.lacking_rows();
+        if rows.is_empty() {
+            return Ok(());
+        }
+        let failed: Vec<_> = self.rules.ask(move |game| rows.iter().filter_map(|rows| game.runtime.ui_request(rows.request()).err()).collect());
+        self.observe();
+        for error in failed {
+            if !self.is_lenient() { return Err(error); }
+            recovery::warn(&format!("UNONE_PLAYER_RECOVERED the rows of a list: {error}"));
+        }
+        Ok(())
+    }
+
     /// Hands the renderer the pictures the game asks for now.
     pub(crate) fn sync_pictures(&self, renderer: &mut Renderer) -> R<()> {
         let (groups, sprites) = (renderer.asset_groups().revision(), renderer.sprite_plan_revision());

@@ -1,4 +1,4 @@
-# ScrollView and virtual collections (Web)
+# ScrollView and virtual collections
 
 Start with the official [`@unone/ui` package](ui-components.md), declaring
 `"runtime_packages":{"@unone/ui":"0.6.0"}` in `project.unone.json`. Use
@@ -50,8 +50,8 @@ model with `space="scroll"` and resolve explicit local bounds, which may extend
 beyond 100. Use that result's `rect(id)` for local leaves. Layout lengths are
 per-axis stage rectangle units, not percent of the scroll viewport or style
 vertical units. A virtual row uses cell-local bounds; the virtual helper adds
-the row offset. Geometry resolution preserves the registered live node and
-adds no capability to the native player. See [the full responsive contract](ui-responsive.md).
+the row offset. Geometry resolution preserves the registered live node. See
+[the full responsive contract](ui-responsive.md).
 
 ```luau
 local ui = api.ui.components
@@ -191,6 +191,31 @@ does not revive old velocity. A frame gap over 250 ms cancels the coast without
 catch-up; the official player also cancels it when paused or blurred. Normal
 post-release `lostpointercapture` cleanup retains the coast.
 
+## The native player
+
+The native player (desktop and the App) scrolls by the same rules: what a press
+may become, which view owns a drag, momentum, the wheel, which rows are asked for
+and where a list stays when its rows change. Nothing in a game differs, and a
+list needs no other script there. Rows are asked for between two ticks, as on the
+Web, so scrolling runs no `Game.update` and draws no random number. What is
+different is what the player sees or can press:
+
+- No scroll bar is drawn. A list is moved by a finger, the left mouse button, the
+  wheel, or the arrow, Page, Home and End keys: they move the list that was used
+  last, else the one under the mouse.
+- Single rows take no keyboard focus, since this player has no focus ring.
+- Any finger may begin to scroll while nothing else is being dragged; on the Web
+  only the first finger may.
+- A `renderItem` that fails while a list scrolls ends a tool run, like an error in
+  `update`. A released game warns (`UNONE_PLAYER_RECOVERED`), keeps the rows it
+  has and goes on.
+- A recorded `--input-sequence` carries actions and the pointer of the game, not
+  what moves a list: lists stay at their beginning in a replay.
+
+Cutting is done by the GPU, by whole pixels of the screen, and offsets are rounded
+to those pixels too: a row that only moves is not painted again.
+See [decision 0074](decisions/0074-the-native-player-scrolls-lists.md).
+
 ## Web host integration
 
 Use `createUiScrollHost` from `web/shared/ui-scroll.mjs` once per stage. Pass
@@ -289,7 +314,7 @@ simulation or other UI. Publish foreground dialog nodes **after** the collection
 array order is paint order. Reuse your project's dialog/overlay and focus trap;
 this API does not invent a modal node or a second game flow. Close the dialog,
 republish with enabled=true, then restore focus to the same stable item key.
-For key-preserving edits above the viewport, the Web controller retains the
+For key-preserving edits above the viewport, the player retains the
 first visible key when it still exists; deleting that key falls back to clamped
 offset. Filtering `items` alone follows that edit-preservation rule. To reset
 on filtering, explicitly change resetKey.
@@ -299,9 +324,9 @@ owns its filter state and resetKey.
 Screen `id` is its stable identity; `node` is an inspectable game-defined route
 label, not a reference to a child. Both are required non-empty strings.
 
-Canvas hosts without a controller project offset zero. The legacy DOM and
-native hosts currently report `UI_HOST_CAPABILITY_UNSUPPORTED`; native input,
-screen-reader certification and variable-height virtualization are not claimed.
+Canvas hosts without a controller project offset zero. The legacy DOM host
+reports `UI_HOST_CAPABILITY_UNSUPPORTED`; screen-reader certification and
+variable-height virtualization are not claimed.
 
 ## Source-checkout developer checks
 
@@ -313,6 +338,9 @@ Structural and headless checks do not prove rendered pixels.
 
 - `node --test web/shared/ui-scroll.test.mjs web/shared/ui-scroll-host.test.mjs web/shared/canvas-ui.test.mjs web/shared/runtime-core.test.mjs`
   checks shared projection, controller lifecycle, 100,000-key bounds and UI-only transport.
+- `cargo test -p unone-native-player --lib ui::` checks the same rules in the native
+  player, from the press to the rows that are asked for. With `-- --ignored gpu_a_list`
+  a GPU draws lists and compares every pixel with the same rows in no list.
 - `cargo test -p unone-engine virtual_ui_materializes_without_a_game_tick`
   checks actual Lua 10,000-item window requests, stale/invalid ranges and unchanged simulation/RNG.
 - `cargo test -p unone-engine scroll_helpers_cover_empty_data_nested_views_and_fail_loudly`

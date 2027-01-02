@@ -318,8 +318,8 @@ pub(super) fn descriptors() -> Vec<ApiDescriptor> {
             "ui.scrollView",
             "ui",
             "Create a reusable scroll_view node with measured local content and clipped rendering/input.",
-            "Use for authored finite content. See docs/ui-scroll.md for coordinates, lifecycle and Web host integration.",
-            "Not automatic responsive layout or a gameplay loop. Native/legacy DOM hosts currently reject this capability explicitly.",
+            "Use for authored finite content. See docs/ui-scroll.md for coordinates, lifecycle and host integration.",
+            "Not automatic responsive layout or a gameplay loop. The legacy DOM host rejects this capability explicitly.",
             vec![parameter(
                 "options",
                 "UiScrollOptions",
@@ -502,9 +502,9 @@ fn scroll_components() -> Vec<ApiDescriptor> {
     .map(|(method, options, purpose, example)| {
         descriptor(
             &format!("ui.components.{method}"), "ui", purpose,
-            "Declare @unone/ui 0.6.0; the module and themed kit delegate to the same existing scroll helper. Read docs/ui-scroll.md and docs/ui-components.md for coordinates, lifecycle and current Web-only host support. Legacy api.ui.scrollView/virtualList/virtualGrid remain compatible.",
-            "No theme style for scroll containers, automatic responsive layout, native scroll support or gameplay callback. Virtual renderItem is UI-pure and never advances Game.update or consumes RNG.",
-            vec![parameter("options", options, "Viewport belongs to its containing space; content uses local top-left/y-down coordinates. Optional inertia=false and deceleration=8 (finite (0,100], exponential velocity decay in s^-1) configure Web host-only release motion; no elastic overscroll. Stable item keys and explicit fixed row/cell sizes are required for virtualization.")],
+            "Declare @unone/ui 0.6.0; the module and themed kit delegate to the same existing scroll helper. Read docs/ui-scroll.md and docs/ui-components.md for coordinates, lifecycle and what the Web and native players do. Legacy api.ui.scrollView/virtualList/virtualGrid remain compatible.",
+            "No theme style for scroll containers, automatic responsive layout or gameplay callback. Virtual renderItem is UI-pure and never advances Game.update or consumes RNG.",
+            vec![parameter("options", options, "Viewport belongs to its containing space; content uses local top-left/y-down coordinates. Optional inertia=false and deceleration=8 (finite (0,100], exponential velocity decay in s^-1) configure release motion, which the player runs; no elastic overscroll. Stable item keys and explicit fixed row/cell sizes are required for virtualization.")],
             "UiScrollNode (also a UiNode); preserve registered virtualList/virtualGrid handles when composing a screen/component.",
             vec!["Construct scroll node; virtual helpers register UI-only materialization callbacks"],
             "Same lifecycle as the corresponding legacy helper; a wrapper does not duplicate a registration or run a simulation tick. Inertia is opt-in, uses host time and stops on new interaction, wheel, pause, geometry/config change, reset, disable, unmount or bounds.",

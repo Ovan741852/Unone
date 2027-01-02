@@ -47,6 +47,25 @@ impl Instance {
         let [[left, right], [top, bottom]] = self.edges(size).map(|[a, b]| [a.min(b), a.max(b)]);
         [[left + sideways.min(0.), right + sideways.max(0.)], [top + down.min(0.), bottom + down.max(0.)]]
     }
+    /// What of it lies in `cut`, the left, top, right and bottom edge of a part of the surface in pixels. It may not be
+    /// turned: only image batches are, and none stands in a scroll view.
+    pub(super) fn within(mut self, [left, top, right, bottom]: [f64; 4], surface: [u32; 2]) -> Option<Self> {
+        let cut = clip_space(surface, [left, top, right - left, bottom - top]);
+        for axis in [0, 1] {
+            // Downwards is the smaller number.
+            let before = |a: f32, b: f32| if axis == 0 { a < b } else { a > b };
+            let (from, to) = (self.rect[axis], self.rect[axis + 2]);
+            let (near, far) = (if before(from, cut[axis]) { cut[axis] } else { from }, if before(cut[axis + 2], to) { cut[axis + 2] } else { to });
+            if !before(near, far) {
+                return None;
+            }
+            let [first, last] = [self.window[axis], self.window[axis + 2]].map(f64::from);
+            let reads = |edge: f32| (first + (last - first) * f64::from(edge - from) / f64::from(to - from)) as f32;
+            if near != from { (self.rect[axis], self.window[axis]) = (near, reads(near)); }
+            if far != to { (self.rect[axis + 2], self.window[axis + 2]) = (far, reads(far)); }
+        }
+        Some(self)
+    }
     pub(super) fn is_turned(&self) -> bool {
         self.slant != [0.; 2]
     }
@@ -220,4 +239,28 @@ pub(super) fn tile_pipeline(device: &GpuDevice, program: &Program<'_>, functions
         multiview_mask: None,
         cache: None,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_rectangle_that_is_cut_reads_what_is_left_of_it() {
+        let surface = [400, 200];
+        let tile = Instance::tile(surface, [100., 50., 40., 20.], [0., 0., 0.4, 0.2], 1.);
+        let edges = |tile: &Instance| tile.edges(surface).map(|ends| ends.map(|edge| (edge * 1000.).round() / 1000.));
+        let reads = |tile: &Instance, axis: usize| tile.read(axis).0.map(|edge| (edge * 1e5).round() / 1e5);
+        let whole = tile.within([0., 0., 400., 200.], surface).unwrap();
+        assert_eq!(bytemuck::bytes_of(&whole), bytemuck::bytes_of(&tile));
+        let cut = tile.within([110., 0., 400., 65.], surface).unwrap();
+        assert_eq!(edges(&cut), [[110., 140.], [50., 65.]]);
+        assert_eq!((reads(&cut, 0), reads(&cut, 1)), ([0.1, 0.4], [0., 0.15]));
+        let cut = tile.within([0., 55., 130., 200.], surface).unwrap();
+        assert_eq!(edges(&cut), [[100., 130.], [55., 70.]]);
+        assert_eq!((reads(&cut, 0), reads(&cut, 1)), ([0., 0.3], [0.05, 0.2]));
+        for beside in [[140., 0., 400., 200.], [0., 0., 100., 200.], [0., 70., 400., 200.], [0., 0., 400., 50.]] {
+            assert!(tile.within(beside, surface).is_none(), "{beside:?}");
+        }
+    }
 }

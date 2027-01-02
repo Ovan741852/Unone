@@ -439,8 +439,10 @@ impl Renderer {
         self.ui.picture_errors()
     }
 
-    pub(crate) fn mouse_at(&mut self, mouse: Option<[f64; 2]>) {
+    /// What the player does to the next frame: where the mouse is, in pixels, and how far each list is scrolled.
+    pub(crate) fn follow_player(&mut self, mouse: Option<[f64; 2]>, offsets: &crate::ui::Offsets) {
         self.mouse = mouse;
+        self.ui.scrolled(offsets);
     }
     /// Whether the last frame showed something else, or nothing, in place of the system's mouse pointer.
     pub(crate) fn replaces_pointer(&self) -> bool {

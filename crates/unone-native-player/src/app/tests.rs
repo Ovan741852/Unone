@@ -289,13 +289,76 @@ impl crate::host::HostLoop for Around {
     }
 }
 
+/// A page with a long list, whose rows fail from `BROKEN` on.
+const LONG_LIST: &str = r#"
+local items={} for i=1,1000 do items[i]={id='i'..i,at=i} end
+return {start=function(api)
+ api.ui.setRoot({kind='screen',id='s',node='list',children={api.ui.virtualList({id='list',viewport={left=10,top=10,width=80,height=70},
+  items=items,key='id',rowHeight=9,gapY=1,
+  renderItem=function(item,_,key)
+   if item.at>BROKEN then error('boom in a row') end
+   return {{kind='button',id='row_'..key,text=key,action='Inspect_'..key,rect={x=0,y=0,width=80,height=9}}}
+  end})}})
+end,update=function(api) for key in pairs({i1=1,i52=1}) do if api.input.wasPressed('Inspect_'..key) then api.observation.set('pressed',key) end end end}"#;
+
+#[test]
+fn a_long_list_gets_the_rows_it_is_scrolled_to_while_the_game_stands_still_and_they_can_be_pressed() {
+    use winit::{dpi::PhysicalPosition, event::{DeviceId, MouseScrollDelta, Touch, TouchPhase, WindowEvent}};
+    let mut app = listener(&LONG_LIST.replace("BROKEN", "1000"), Settings::default());
+    let window = Some(WINDOW);
+    let tell = |app: &mut App, event| {
+        let snapshot = app.snapshot().clone();
+        app.controls.event(event, crate::controls::Sight { snapshot: &snapshot, window });
+        app.game.scroll(&mut app.controls, window, Instant::now()).unwrap();
+    };
+    let has = |app: &App, id: &str| app.snapshot().ui.as_ref().unwrap().children[0].contains(id);
+    let (device_id, phase) = (DeviceId::dummy(), TouchPhase::Moved);
+    app.game.scroll(&mut app.controls, window, Instant::now()).unwrap();
+    tell(&mut app, WindowEvent::CursorMoved { device_id, position: PhysicalPosition::new(100., 50.) });
+    // 24 CSS pixels a line, three lines a step, in a window 100 high.
+    for _ in 0..7 { tell(&mut app, WindowEvent::MouseWheel { device_id, delta: MouseScrollDelta::LineDelta(0., -1.), phase }); }
+    assert!(has(&app, "row_i52") && !has(&app, "row_i1"));
+    assert_eq!(app.snapshot().frame, 0, "without a tick");
+    // 504 is scrolled: row 52 begins 6 below the upper edge of the list.
+    let finger = |phase| WindowEvent::Touch(Touch { device_id, phase, location: PhysicalPosition::new(100., 20.), force: None, id: 7 });
+    for phase in [TouchPhase::Started, TouchPhase::Ended] { tell(&mut app, finger(phase)); }
+    for _ in 0..2 {
+        let snapshot = app.snapshot().clone();
+        let input = app.controls.frame(crate::controls::Sight { snapshot: &snapshot, window }).unwrap();
+        app.game.begin(input, true, None);
+        app.game.settle(None).unwrap();
+    }
+    assert_eq!(app.snapshot().observations["pressed"], "i52");
+}
+
+#[test]
+fn rows_that_fail_stop_a_tool_run_and_leave_the_list_of_a_released_game_as_it_was() {
+    for (policy, goes_on) in [("strict", false), ("package", true)] {
+        let mut app = listener(&LONG_LIST.replace("BROKEN", "60"), Settings { error_policy: Some(policy.to_owned()), ..Default::default() });
+        assert_eq!(app.game.is_lenient(), goes_on);
+        let (window, device_id) = (Some(WINDOW), winit::event::DeviceId::dummy());
+        app.game.scroll(&mut app.controls, window, Instant::now()).unwrap();
+        let snapshot = app.snapshot().clone();
+        for event in [
+            winit::event::WindowEvent::CursorMoved { device_id, position: winit::dpi::PhysicalPosition::new(100., 50.) },
+            winit::event::WindowEvent::MouseWheel { device_id, delta: winit::event::MouseScrollDelta::LineDelta(0., -40.), phase: winit::event::TouchPhase::Moved },
+        ] {
+            app.controls.event(event, crate::controls::Sight { snapshot: &snapshot, window });
+        }
+        let scrolled = app.game.scroll(&mut app.controls, window, Instant::now());
+        assert_eq!(scrolled.as_ref().err().is_some_and(|error| error.contains("boom in a row")), !goes_on, "{scrolled:?}");
+        assert_eq!(app.snapshot().ui, snapshot.ui);
+    }
+}
+
 const WINDOW: crate::physical::View = crate::physical::View { width: 200, height: 100, scale: 1. };
 
 fn listener(script: &str, settings: Settings) -> App {
     let saves = settings.save.is_some();
     let package = Package { on_demand: None, code: Default::default(), digest: "fixture".into(), files: std::collections::BTreeMap::from([
         ("content/project.json".into(), serde_json::to_vec(&json!({
-            "config":{"name":"native-away","entry_script":"main.luau","systems":{"save":saves,"physics2d":false,"physics3d":false}},"script":script})).unwrap())
+            "config":{"name":"native-away","entry_script":"main.luau","systems":{"save":saves,"physics2d":false,"physics3d":false}},"script":script})).unwrap()),
+        ("content/presentation.json".into(), br#"{"error_policy":{"ui_capacity":"keep_previous","script_errors":"continue","max_consecutive_script_errors":60}}"#.to_vec())
     ]) };
     App::new(package, settings, None, Instant::now(), save::Store::Unavailable("--save is explicit".into())).unwrap()
 }

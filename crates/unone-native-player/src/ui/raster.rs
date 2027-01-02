@@ -55,9 +55,9 @@ impl Rasterizer {
     pub(super) fn rasterize_tree(&self, tree: &unone_engine::UiTree, width: u32, height: u32) -> R<Vec<u8>> {
         super::ensure_images_supported(tree)?;
         let mut svg = String::new();
-        for (index, node) in super::leaves(tree).into_iter().enumerate() {
-            if matches!(node,UiNode::InputRegion{..}) {continue;}
-            svg += &self.node_markup(index, node, width, height)?;
+        for (index, leaf) in super::page::Page::of(tree, &Default::default()).leaves.iter().enumerate() {
+            if matches!(*leaf.node,UiNode::InputRegion{..}) {continue;}
+            svg += &self.node_markup(index, &leaf.node, width, height)?;
         }
         self.rasterize(&svg, [0, 0], [width, height])
     }
@@ -70,7 +70,7 @@ impl Rasterizer {
     }
     /// The pixels of a leaf over the window [origin, origin + size), at full strength; the GPU makes them as strong as
     /// the leaf shows.
-    pub(super) fn leaf(&self, index: usize, node: &UiNode, [width, height]: [u32; 2], origin: [u32; 2], size: [u32; 2]) -> R<Vec<u8>> {
+    pub(super) fn leaf(&self, index: usize, node: &UiNode, [width, height]: [u32; 2], origin: [i32; 2], size: [u32; 2]) -> R<Vec<u8>> {
         let (node, _) = at_full_strength(node);
         let place = LeafBox::new(index, &node, width, height);
         if bare_words(&node) && place.radius == 0. {
@@ -153,11 +153,11 @@ impl Rasterizer {
     }
     /// Rasterizes surface-pixel markup over the window [origin, origin + size)
     /// into straight-alpha RGBA rows.
-    pub(super) fn rasterize(&self, markup: &str, origin: [u32; 2], size: [u32; 2]) -> R<Vec<u8>> {
+    pub(super) fn rasterize(&self, markup: &str, origin: [i32; 2], size: [u32; 2]) -> R<Vec<u8>> {
         paint(&self.read(markup, origin, size)?, size)
     }
     /// Surface-pixel markup as it lies in the window [origin, origin + size).
-    fn read(&self, markup: &str, origin: [u32; 2], size: [u32; 2]) -> R<usvg::Tree> {
+    fn read(&self, markup: &str, origin: [i32; 2], size: [u32; 2]) -> R<usvg::Tree> {
         let svg = format!(
             "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='{}' height='{}'><g transform='translate({} {})'>{markup}</g></svg>",
             size[0], size[1], -f64::from(origin[0]), -f64::from(origin[1])

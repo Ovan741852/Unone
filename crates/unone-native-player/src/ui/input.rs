@@ -1,10 +1,11 @@
-//! Pointer routing for the native UI: which leaf a pointer captured, button
+//! Pointer routing for the native UI: which leaf or scroll view a pointer captured, button
 //! press and release edges, and semantic slider drags.
-use std::collections::{BTreeMap, VecDeque};
+use std::{collections::{BTreeMap, VecDeque}, time::Instant};
 
 use unone_engine::{SliderInteraction, SliderPhase, UiNode, UiRect, UiSliderAxis, UiSliderDrag, UiTree};
+use winit::keyboard::KeyCode;
 
-use super::leaves;
+use super::{page::{Leaf, Offsets, Page}, scroll::{Pressed, Rows, Scrolls}};
 
 #[derive(Default)]
 pub struct PointerRouter {
@@ -15,11 +16,14 @@ pub struct PointerRouter {
     slider_active: BTreeMap<String, f64>,
     slider_consumed_active: BTreeMap<String, f64>,
     error: Option<String>,
+    scrolls: Scrolls,
 }
 enum Capture {
     Action { node: String, action: String, shared: bool },
     Slider { node: String, rect: UiRect, drag: UiSliderDrag, ratio: f64 },
     Suppressed { shared: bool },
+    /// It drags a scroll view, or taps what stands in it.
+    Scroll,
 }
 fn slider_ratio(drag: &UiSliderDrag, x: f64, y: f64) -> f64 {
     let r = drag.track_rect;
@@ -71,19 +75,27 @@ impl PointerRouter {
         if self.captures.contains_key(&id) {
             return true;
         }
-        let hit = tree.and_then(|t| {
-            leaves(t).into_iter().rev().find(|n| {
-                let r = match n { UiNode::Slider { drag: Some(drag), .. } => &drag.hit_rect, _ => n.rect() };
-                matches!(n, UiNode::InputRegion { .. } | UiNode::Button { .. } | UiNode::ComboBox { .. } | UiNode::Slider { drag: Some(_), .. })
-                    && x >= r.x
-                    && y >= r.y
-                    && x < r.x + r.width
-                    && y < r.y + r.height
-            })
-        });
-        let Some(hit) = hit else {
-            return false;
-        };
+        let Some(tree) = tree else { return false };
+        self.scrolls.stop();
+        // One pointer scrolls; what another does meanwhile reaches nothing.
+        if self.scrolls.is_dragged() {
+            self.captures.insert(id, Capture::Suppressed { shared: false });
+            return true;
+        }
+        let page = Page::of(tree, self.scrolls.offsets());
+        let hit = page.control([x, y]);
+        if let Some(view) = page.scrolled_by([x, y]) {
+            self.scrolls.press(view.id, id, [x, y], hit.and_then(pressed), Instant::now());
+            self.captures.insert(id, Capture::Scroll);
+            return true;
+        }
+        if let Some(hit) = hit {
+            self.hold(id, &hit.node, [x, y]);
+        }
+        hit.is_some()
+    }
+    /// The pointer holds the control `hit` until it is let go.
+    fn hold(&mut self, id: u64, hit: &UiNode, [x, y]: [f64; 2]) {
         if let UiNode::Slider { id: node, rect, drag: Some(drag), .. } = hit {
             if !drag.enabled || self.captures.values().any(|c| matches!(c, Capture::Slider { node: owner, .. } if owner == node)) {
                 self.captures.insert(id, Capture::Suppressed { shared: false });
@@ -92,9 +104,7 @@ impl PointerRouter {
                 self.captures.insert(id, Capture::Slider { node: node.clone(), rect: *rect, drag: drag.clone(), ratio });
                 self.queue_slider(node.clone(), SliderPhase::Start, ratio);
             }
-            return true;
-        }
-        if let UiNode::InputRegion { id: node, action, .. } | UiNode::Button { id: node, action, .. } | UiNode::ComboBox { id: node, action, .. } = hit {
+        } else if let UiNode::InputRegion { id: node, action, .. } | UiNode::Button { id: node, action, .. } | UiNode::ComboBox { id: node, action, .. } = hit {
             let n = self.holds.entry(action.clone()).or_default();
             if *n == 0 {
                 self.edges.push_back((action.clone(), true));
@@ -103,7 +113,6 @@ impl PointerRouter {
             let shared = matches!(hit, UiNode::InputRegion { share_pointer: true, .. });
             self.captures.insert(id, Capture::Action { node: node.clone(), action: action.clone(), shared });
         }
-        true
     }
     fn release(&mut self, id: u64, phase: SliderPhase) -> bool {
         let Some(value) = self.captures.remove(&id) else {
@@ -118,12 +127,15 @@ impl PointerRouter {
                 self.holds.remove(&a);
                 self.edges.push_back((a, false));
             }
+        } else if matches!(value, Capture::Scroll) {
+            self.scrolls.leave(id);
         }
         true
     }
     pub fn up(&mut self, id: u64) -> bool { self.release(id, SliderPhase::End) }
     pub fn cancel(&mut self, id: u64) -> bool { self.release(id, SliderPhase::Cancel) }
     pub fn move_pointer(&mut self, id: u64, x: f64, y: f64) -> bool {
+        self.scrolls.drag(id, [x, y], Instant::now());
         if let Some(Capture::Slider { node, drag, ratio, .. }) = self.captures.get_mut(&id) {
             if x.is_finite() && y.is_finite() {
                 *ratio = slider_ratio(drag, x, y);
@@ -133,14 +145,30 @@ impl PointerRouter {
         }
         self.captured(id)
     }
-    pub fn up_at(&mut self, id: u64, x: f64, y: f64) -> bool {
+    pub fn up_at(&mut self, tree: Option<&UiTree>, id: u64, x: f64, y: f64) -> bool {
+        if matches!(self.captures.get(&id), Some(Capture::Scroll)) {
+            let over = tree.and_then(|tree| Page::of(tree, self.scrolls.offsets()).control([x, y]).and_then(pressed));
+            if let Some(action) = self.scrolls.release(id, [x, y], over, Instant::now()) {
+                self.tap(action);
+            }
+        }
         if x.is_finite() && y.is_finite()
             && let Some(Capture::Slider { drag, ratio, .. }) = self.captures.get_mut(&id)
         { *ratio = slider_ratio(drag, x, y); }
         self.up(id)
     }
+    /// A button that may also have been the start of a scroll acts once it is let go: for one tick.
+    fn tap(&mut self, action: String) {
+        if !self.holds.contains_key(&action) {
+            self.edges.extend([(action.clone(), true), (action, false)]);
+        }
+    }
     pub fn reconcile(&mut self, tree: Option<&UiTree>) {
-        let nodes = tree.map(leaves).unwrap_or_default();
+        if self.captures.is_empty() {
+            return;
+        }
+        let page = tree.map(|tree| Page::of(tree, self.scrolls.offsets()));
+        let nodes: Vec<&UiNode> = page.iter().flat_map(|page| &page.leaves).filter(|leaf| leaf.acts).map(|leaf| &*leaf.node).collect();
         let removed: Vec<_> = self
             .captures
             .iter()
@@ -150,7 +178,7 @@ impl PointerRouter {
                         |n| matches!(n,UiNode::InputRegion{id,action:a,..}|UiNode::Button{id,action:a,..}|UiNode::ComboBox{id,action:a,..}if id==node&&a==action)),
                     Capture::Slider { node, rect, drag, .. } => nodes.iter().any(
                         |n| matches!(n,UiNode::Slider{id,rect:r,drag:Some(d),..}if id==node&&r==rect&&d==drag&&d.enabled)),
-                    Capture::Suppressed { .. } => true,
+                    Capture::Suppressed { .. } | Capture::Scroll => true,
                 };
                 (!valid).then_some(*id)
             })
@@ -174,6 +202,7 @@ impl PointerRouter {
         self.edges.clear();
         self.holds.clear();
         self.reset_sliders();
+        self.scrolls.let_go();
     }
     /// At most one transition per control per successful tick. Quick taps
     /// remain Start then End; adjacent Drag events coalesce before this step.
@@ -195,9 +224,45 @@ impl PointerRouter {
     }
 }
 
+/// What the player scrolls.
+impl PointerRouter {
+    /// A frame of the page `tree` on a stage of so many CSS pixels comes: a list that was let go glides on to where it is
+    /// `now`. `mouse` is where the mouse is over the stage, in hundredths of it.
+    pub(crate) fn scroll(&mut self, tree: Option<&UiTree>, stage: [f64; 2], mouse: Option<[f64; 2]>, now: Instant) {
+        self.scrolls.set_stage(stage);
+        self.scrolls.follow(tree);
+        if self.scrolls.glide(now) {
+            self.scrolls.follow(tree);
+        }
+        self.scrolls.hover(mouse);
+    }
+    /// How far each list is scrolled.
+    pub(crate) fn offsets(&self) -> &Offsets {
+        self.scrolls.offsets()
+    }
+    /// The rows that long lists need and the page lacks. Each is named once.
+    pub(crate) fn lacking_rows(&mut self) -> Vec<Rows> {
+        self.scrolls.lacking()
+    }
+    /// Whether the wheel, turned by `by` to the right and down in hundredths of the stage, scrolls a list.
+    pub(crate) fn wheel(&mut self, at: [f64; 2], by: [f64; 2]) -> bool {
+        self.scrolls.wheel(at, by)
+    }
+    /// Whether a key that went down, or repeats, scrolls a list.
+    pub(crate) fn key(&mut self, key: KeyCode) -> bool {
+        self.scrolls.key(key)
+    }
+}
+
+/// The button that `leaf` is.
+fn pressed(leaf: &Leaf) -> Option<Pressed> {
+    let (UiNode::InputRegion { id, action, .. } | UiNode::Button { id, action, .. }) = &*leaf.node else { return None };
+    Some(Pressed { node: id.clone(), action: action.clone() })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{*, super::page::tests::{button, list, screen}};
 
     #[test]
     fn a_shared_region_shares_its_press_until_the_release() {
@@ -307,6 +372,90 @@ mod tests {
         assert!(!p.captured(2));
     }
 
+    /// A list with a button, a slider and a field of choices in it, and a button over it.
+    fn page_with_a_list(enabled: bool) -> UiTree {
+        let slider = serde_json::json!({"kind": "slider", "id": "gain", "action": "Gain", "rect": {"x": 0, "y": 20, "width": 40, "height": 10},
+            "drag": {"track_rect": {"x": 0, "y": 20, "width": 40, "height": 10}, "hit_rect": {"x": 0, "y": 20, "width": 40, "height": 10}}});
+        let choice = serde_json::json!({"kind": "combobox", "id": "choice", "action": "Choose", "text": "a", "rect": {"x": 0, "y": 40, "width": 40, "height": 10}});
+        let content = serde_json::json!([button("row", [0., 0., 40., 10.]), slider, choice, button("tail", [0., 190., 40., 10.])]);
+        screen(serde_json::json!([list("rows", [10., 10., 50., 80.], content, serde_json::json!({"enabled": enabled, "inertia": true})), button("over", [20., 12., 20., 10.])]))
+    }
+
+    fn sees(router: &mut PointerRouter, tree: &UiTree) {
+        router.reconcile(Some(tree));
+        router.scroll(Some(tree), [1000., 1000.], None, Instant::now());
+    }
+
+    fn edges(router: &mut PointerRouter) -> Vec<(String, bool)> {
+        std::iter::from_fn(|| router.next_edge()).collect()
+    }
+
+    #[test]
+    fn a_button_in_a_list_acts_once_it_is_let_go_and_never_after_a_scroll() {
+        let (tree, mut router) = (page_with_a_list(true), PointerRouter::default());
+        sees(&mut router, &tree);
+        assert!(router.down(Some(&tree), 1, 20., 85.) && !router.shares(1));
+        assert_eq!(edges(&mut router), []);
+        assert!(router.up_at(Some(&tree), 1, 20., 85.) && !router.captured(1));
+        assert_eq!(edges(&mut router), [("row".into(), true), ("row".into(), false)]);
+        // A finger that comes back to where it began has scrolled all the same.
+        assert!(router.down(Some(&tree), 1, 20., 85.));
+        assert!(router.move_pointer(1, 20., 89.));
+        assert_eq!(router.offsets().of("rows"), [0., 4.]);
+        assert!(router.move_pointer(1, 20., 85.) && router.up_at(Some(&tree), 1, 20., 85.));
+        assert_eq!((edges(&mut router), router.offsets().of("rows")), (vec![], [0., 0.]));
+        // Nothing of a press that is taken away acts.
+        assert!(router.down(Some(&tree), 1, 20., 85.) && router.cancel(1));
+        assert!(!router.up_at(Some(&tree), 1, 20., 85.));
+        assert_eq!(edges(&mut router), []);
+    }
+
+    #[test]
+    fn controls_that_follow_a_pointer_and_those_outside_the_list_keep_their_press() {
+        let (tree, mut router) = (page_with_a_list(true), PointerRouter::default());
+        sees(&mut router, &tree);
+        assert!(router.down(Some(&tree), 1, 20., 65.) && router.move_pointer(1, 30., 85.));
+        assert_eq!(router.drain_sliders().get("gain"), Some(&SliderInteraction { phase: SliderPhase::Start, ratio: 0.25 }));
+        assert!(router.up_at(Some(&tree), 1, 30., 85.));
+        for (action, at) in [("Choose", [20., 45.]), ("over", [25., 15.])] {
+            assert!(router.down(Some(&tree), 1, at[0], at[1]) && router.move_pointer(1, at[0], 80.));
+            assert_eq!(edges(&mut router), [(action.to_owned(), true)]);
+            assert!(router.up_at(Some(&tree), 1, at[0], 80.));
+            assert_eq!(edges(&mut router), [(action.to_owned(), false)]);
+        }
+        assert_eq!(router.offsets().of("rows"), [0., 0.]);
+        assert!(!router.down(Some(&tree), 2, 80., 50.), "the world has the rest");
+    }
+
+    #[test]
+    fn one_finger_scrolls_and_another_waits() {
+        let (tree, mut router) = (page_with_a_list(true), PointerRouter::default());
+        sees(&mut router, &tree);
+        assert!(router.down(Some(&tree), 1, 20., 30.) && router.move_pointer(1, 20., 50.));
+        assert!(router.down(Some(&tree), 2, 25., 15.) && router.move_pointer(2, 25., 70.));
+        assert!(router.up_at(Some(&tree), 2, 25., 15.) && !router.captured(2));
+        assert_eq!((edges(&mut router), router.offsets().of("rows")), (vec![], [0., 20.]));
+        assert!(router.move_pointer(1, 20., 55.) && router.up_at(Some(&tree), 1, 20., 55.));
+        assert_eq!(router.offsets().of("rows"), [0., 25.]);
+    }
+
+    #[test]
+    fn a_list_that_is_switched_off_lets_go_and_its_finger_does_nothing_more() {
+        let (on, off, mut router) = (page_with_a_list(true), page_with_a_list(false), PointerRouter::default());
+        sees(&mut router, &on);
+        assert!(router.down(Some(&on), 1, 20., 30.) && router.move_pointer(1, 20., 50.));
+        sees(&mut router, &off);
+        assert!(router.move_pointer(1, 20., 70.) && router.up_at(Some(&off), 1, 20., 70.));
+        assert_eq!((edges(&mut router), router.offsets().of("rows")), (vec![], [0., 20.]), "it stays where it is");
+        assert!(!router.down(Some(&off), 1, 20., 50.));
+        // The same when the window loses the focus.
+        sees(&mut router, &on);
+        assert!(router.down(Some(&on), 1, 20., 85.));
+        router.reset();
+        assert!(!router.up_at(Some(&on), 1, 20., 85.));
+        assert_eq!((edges(&mut router), router.offsets().of("rows")), (vec![], [0., 20.]));
+    }
+
     fn semantic_slider_tree() -> UiTree {
         UiTree::from_json(serde_json::json!({"kind":"screen","id":"s","node":"s","children":[
             {"kind":"slider","id":"gain","action":"AdjustGain","rect":{"x":10,"y":20,"width":50,"height":10},
@@ -324,7 +473,7 @@ mod tests {
         assert!(router.down(Some(&tree), 1, 25.0, 25.0));
         assert!(router.move_pointer(1, 35.0, 25.0));
         assert!(router.move_pointer(1, 45.0, 80.0));
-        assert!(router.up_at(1, 120.0, -20.0));
+        assert!(router.up_at(Some(&tree), 1, 120.0, -20.0));
         assert!(!router.captured(1));
         for (phase, ratio) in [(SliderPhase::Start, 0.25), (SliderPhase::Drag, 0.75), (SliderPhase::End, 1.0)] {
             assert_eq!(router.drain_sliders().get("gain"), Some(&SliderInteraction { phase, ratio }));
@@ -345,7 +494,7 @@ mod tests {
         let mut router = PointerRouter::default();
         assert!(router.down(Some(&tree), 0, 25.0, 25.0));
         assert_eq!(router.drain_sliders()["gain"].ratio, 0.875);
-        assert!(router.up_at(0, 25.0, 80.0));
+        assert!(router.up_at(Some(&tree), 0, 25.0, 80.0));
         assert_eq!(router.drain_sliders()["gain"], SliderInteraction { phase: SliderPhase::End, ratio: 0.0 });
     }
 
@@ -363,7 +512,7 @@ mod tests {
         assert_eq!(frame["other"].ratio, 0.5);
         router.up(1);
         assert!(router.captured(2));
-        router.up_at(2, 55.0, 25.0);
+        router.up_at(Some(&tree), 2, 55.0, 25.0);
         assert_eq!(router.drain_sliders().len(), 1);
         assert!(router.drain_sliders().is_empty());
         let mut value = serde_json::to_value(&tree).unwrap();
@@ -371,7 +520,7 @@ mod tests {
         let disabled = UiTree::from_json(value).unwrap();
         assert!(router.down(Some(&disabled), 4, 25.0, 25.0));
         assert!(router.move_pointer(4, 45.0, 25.0));
-        assert!(router.up_at(4, 45.0, 25.0));
+        assert!(router.up_at(Some(&tree), 4, 45.0, 25.0));
         assert!(router.drain_sliders().is_empty());
     }
 
@@ -399,7 +548,7 @@ mod tests {
             router.reconcile(Some(&changed));
             assert_eq!(router.drain_sliders()["gain"].phase, SliderPhase::Cancel, "{path}");
             assert!(router.move_pointer(1, 80.0, 80.0), "{path} keeps the abandoned physical stream consumed");
-            assert!(router.up_at(1, 80.0, 80.0));
+            assert!(router.up_at(Some(&tree), 1, 80.0, 80.0));
             assert!(router.drain_sliders().is_empty());
         }
     }
@@ -410,12 +559,12 @@ mod tests {
         let mut router = PointerRouter::default();
         router.down(Some(&tree), 1, 25.0, 25.0);
         router.drain_sliders();
-        router.up_at(1, 55.0, 25.0);
+        router.up_at(Some(&tree), 1, 55.0, 25.0);
         router.reset();
         assert_eq!(router.drain_sliders()["gain"].phase, SliderPhase::Cancel, "pause does not discard a pending end and leave the Luau control dragging");
         assert!(router.drain_sliders().is_empty());
         router.down(Some(&tree), 1, 25.0, 25.0);
-        router.up_at(1, 55.0, 25.0);
+        router.up_at(Some(&tree), 1, 55.0, 25.0);
         router.reset();
         assert!(router.drain_sliders().is_empty(), "an entirely unconsumed tap is discarded on pause");
         router.down(Some(&tree), 1, 25.0, 25.0);

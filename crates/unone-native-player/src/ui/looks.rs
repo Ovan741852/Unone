@@ -9,11 +9,12 @@ pub(super) struct Live<'a> {
     pub(super) slot: String,
     pub(super) index: usize,
     pub(super) node: &'a UiNode,
-    pub(super) origin: [u32; 2],
+    pub(super) origin: [i32; 2],
     pub(super) size: [u32; 2],
     /// The leaf's corner in surface pixels.
     pub(super) corner: [f64; 2],
-    /// Cut off by the surface's edge, a leaf's pixels depend on where it lies.
+    /// Cut off by the surface's edge, a leaf's pixels depend on where it lies. One in a list is painted beyond the edge
+    /// too, as it is about to come in or has just gone out.
     whole: bool,
 }
 
@@ -36,29 +37,30 @@ pub(super) struct Tiled<'a> {
     pub(super) strength: f64,
 }
 
-/// The leaves that cover pixels, in leaf order, with their windows in the surface.
-pub(super) fn live_leaves(leaves: Vec<&UiNode>, [width, height]: [u32; 2]) -> Vec<Live<'_>> {
+/// The leaves that cover pixels, in leaf order, with their windows in the surface. Each comes with whether it is in a list.
+pub(super) fn live_leaves(leaves: Vec<(&UiNode, bool)>, [width, height]: [u32; 2]) -> Vec<Live<'_>> {
     let (fw, fh) = (f64::from(width), f64::from(height));
     let mut live = Vec::with_capacity(leaves.len());
     let mut seen: BTreeMap<&str, u32> = BTreeMap::new();
-    for (index, node) in leaves.into_iter().enumerate() {
+    for (index, (node, listed)) in leaves.into_iter().enumerate() {
         if matches!(node, UiNode::InputRegion { .. }) {
             continue;
         }
         let r = node.rect();
-        let x0 = (r.x * fw / 100.).floor().clamp(0., fw) as u32;
-        let y0 = ((100. - r.y - r.height) * fh / 100.).floor().clamp(0., fh) as u32;
-        let x1 = ((r.x + r.width) * fw / 100.).ceil().clamp(0., fw) as u32;
-        let y1 = ((100. - r.y) * fh / 100.).ceil().clamp(0., fh) as u32;
-        if x1 <= x0 || y1 <= y0 {
+        let all = [r.x * fw / 100., (100. - r.y - r.height) * fh / 100., (r.x + r.width) * fw / 100., (100. - r.y) * fh / 100.];
+        let all = [all[0].floor(), all[1].floor(), all[2].ceil(), all[3].ceil()];
+        let seen_part = [all[0].clamp(0., fw), all[1].clamp(0., fh), all[2].clamp(0., fw), all[3].clamp(0., fh)];
+        if seen_part[2] <= seen_part[0] || seen_part[3] <= seen_part[1] {
             continue;
         }
+        let beyond = listed && !matches!(node, UiNode::ImageBatch { .. }) && all[2] - all[0] <= fw && all[3] - all[1] <= fh;
+        let [x0, y0, x1, y1] = if beyond { all } else { seen_part };
         let n = seen.entry(node.id()).or_insert(0);
         *n += 1;
         let slot = if *n == 1 { node.id().to_string() } else { format!("{}\u{0}{n}", node.id()) };
         let corner = [r.x * fw / 100., (100. - r.y - r.height) * fh / 100.];
-        let whole = corner[0] >= 0. && corner[1] >= 0. && corner[0] + r.width * fw / 100. <= fw && corner[1] + r.height * fh / 100. <= fh;
-        live.push(Live { slot, index, node, origin: [x0, y0], size: [x1 - x0, y1 - y0], corner, whole });
+        let whole = beyond || corner[0] >= 0. && corner[1] >= 0. && corner[0] + r.width * fw / 100. <= fw && corner[1] + r.height * fh / 100. <= fh;
+        live.push(Live { slot, index, node, origin: [x0 as i32, y0 as i32], size: [(x1 - x0) as u32, (y1 - y0) as u32], corner, whole });
     }
     live
 }
@@ -141,8 +143,29 @@ mod tests {
 
     fn look(leaf: Value) -> (Look, f64) {
         let tree = unone_engine::UiTree::from_json(json!({"kind": "screen", "id": "s", "node": "s", "children": [leaf]})).unwrap();
-        let live = live_leaves(tree.children.iter().collect(), [1000, 500]);
+        let live = live_leaves(tree.children.iter().map(|node| (node, false)).collect(), [1000, 500]);
         Look::of(&live[0], [1000, 500])
+    }
+
+    #[test]
+    fn a_row_at_the_edge_of_the_surface_is_painted_whole_and_one_larger_than_it_is_not() {
+        let row = |y: f64, height: f64| {
+            let leaf = json!({"kind": "panel", "id": "row", "rect": {"x": 0, "y": y, "width": 50, "height": height}, "style": {"background": [1, 1, 1, 1]}});
+            unone_engine::UiTree::from_json(json!({"kind": "screen", "id": "s", "node": "s", "children": [leaf]})).unwrap()
+        };
+        let sees = |tree: &unone_engine::UiTree, listed| {
+            let live = live_leaves(vec![(&tree.children[0], listed)], [1000, 500]);
+            live.first().map(|leaf| (leaf.origin, leaf.size, Look::of(leaf, [1000, 500]).0))
+        };
+        let (inside, leaving) = (row(10., 20.), row(-15., 20.));
+        let (at, size, look) = sees(&leaving, true).unwrap();
+        assert_eq!((at, size), ([0, 475], [500, 100]));
+        assert!(look == sees(&inside, true).unwrap().2);
+        let (at, size, cut) = sees(&leaving, false).unwrap();
+        assert_eq!((at, size), ([0, 475], [500, 25]));
+        assert!(cut != look);
+        assert_eq!(sees(&row(-15., 120.), true).unwrap().1, [500, 500], "no more than can be seen");
+        assert!(sees(&row(-20., 20.), true).is_none());
     }
 
     fn words(x: f64, style: Value) -> (Look, f64) {

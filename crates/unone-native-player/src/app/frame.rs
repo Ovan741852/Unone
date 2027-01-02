@@ -43,6 +43,7 @@ impl App {
         let ticking = Instant::now();
         let ran = self.run_ticks(steps, measured)?;
         let ticked = Instant::now();
+        self.game.scroll(&mut self.controls, self.display.as_ref().map(Display::view), now)?;
         let beside = steps > 0 && !self.game.snapshot().application.quit_requested && self.lanes.go_beside();
         if beside {
             self.begin_tick(true)?;
@@ -63,8 +64,7 @@ impl App {
         }
         self.log_frame(Frame {
             interval: elapsed, waited, rules: ran, beside,
-            tick_wait: ticked - ticking, pictures: loaded - ticked, sound: sounded - loaded, draw: sounded.elapsed(),
-            ..Default::default()
+            tick_wait: ticked - ticking, pictures: loaded - ticked, sound: sounded - loaded, draw: sounded.elapsed(), ..Default::default()
         })?;
         Ok(drawn)
     }
@@ -119,7 +119,7 @@ impl App {
     fn present(&mut self, elapsed: Duration, measured: bool) -> R<Drawn> {
         let submitting = Instant::now();
         let display = self.display.as_mut().expect("only a window redraws");
-        display.renderer.mouse_at(self.controls.mouse());
+        self.controls.show(&mut display.renderer);
         if !self.game.draw(&mut display.renderer)? {
             return Ok(Drawn::Skipped);
         }

@@ -415,5 +415,4 @@ MVVM, screen managers, themes and binding lifecycles stay in Luau/SDKs; the
 source-checkout reference `docs/ui-mvvm-architecture.md` is an architecture
 proposal, not a bundled SDK file. Existing
 [nine-slice/budget](ui-slice-and-budget.md) and [scroll helpers](ui-scroll.md)
-continue to compose with styled leaves. Native scrolling remains explicitly
-unsupported; styling does not change that capability boundary.
+continue to compose with styled leaves, on the Web and in the native player.

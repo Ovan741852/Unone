@@ -49,9 +49,9 @@ exercise with a fresh-context author and the newer SDK: slider, combobox,
 120-row virtual list, press/release/held semantics and canonical row types.
 The SDK root README and optional browser/font tools are bundled with its guides.
 
-[ScrollView / VirtualList / VirtualGrid](docs/ui-scroll.md) provide Web clipped
-scroll content and fixed-cell virtualization. The guide covers the local
-coordinate rule, stable keys, UI-only materialization and unsupported native hosts.
+[ScrollView / VirtualList / VirtualGrid](docs/ui-scroll.md) provide clipped
+scroll content and fixed-cell virtualization on the Web and in the native player.
+The guide covers the local coordinate rule, stable keys and UI-only materialization.
 
 The official [`@unone/skeleton` package](docs/skeleton-animation.md) moves
 cut-out characters by their bones from Spine-format JSON, on Web and native

@@ -167,5 +167,5 @@ data. Game Luau owns reusable component composition, themes and responsive
 placement. `ui.getViewport` exposes the stage aspect, safe-area insets, layout
 bounds and revision. `ui.fitSafeArea` maps a local y-up rectangle into the usable stage.
 Styles do not add
-an automatic layout engine, MVVM or game-owned renderer. Native scrolling remains
-unsupported; installed fallback fonts can differ and need target visual checks.
+an automatic layout engine, MVVM or game-owned renderer. Installed fallback fonts
+can differ and need target visual checks.

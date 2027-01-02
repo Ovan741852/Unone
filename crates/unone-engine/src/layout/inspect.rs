@@ -32,7 +32,7 @@ pub fn inspect(tree: &UiTree, cols: usize, rows: usize) -> LayoutReport {
             "text_fit assumes a 16:9 viewport and a 0.5 character advance; it uses explicit font_size/letter_spacing/padding when declared, otherwise legacy box height; it does not measure host fonts or wrapping and is never a pass/fail"
                 .to_string(),
             "structure only: this says nothing about whether the screen looks good".to_string(),
-            "scroll_view is inspected as a viewport only; local/virtual content requires the Web clipped projection and scroll diagnostics".to_string(),
+            "scroll_view is inspected as a viewport only; local/virtual content is placed by the player, which knows how far it is scrolled".to_string(),
         ],
     }
 }
