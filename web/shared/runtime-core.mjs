@@ -1,5 +1,5 @@
 import {createBinaryJobTransport} from './job-binary.mjs';
-import {chooseJobWorkers,createJobPool,jobRequest} from './job-pool.mjs';
+import {configureJobWorkers,createJobPool} from './job-pool.mjs';
 import {loadProject,readObservation,releaseObservationResources} from './load-project.js';
 import {createSpatialHost} from './spatial-host.mjs';
 import {createDeferredDataHost} from './deferred-data-host.mjs';
@@ -133,10 +133,8 @@ export function createRuntimeCore(module,{url,jobPolicy={},engine={},device={},s
     if(typeof module._unone_web_set_ui_transport==='function'){
      if(module._unone_web_set_ui_transport(1)!==0)throw Error('UI_IMAGE_TRANSPORT_UNAVAILABLE');latest=read();
     }
-    if(typeof module._unone_web_jobs_request==='function'){
-      policy=chooseJobWorkers(jobPolicy,{...device,workerAvailable:typeof globalThis.Worker==='function',heapBytes:module.HEAPU8.buffer.byteLength});
-      if(policy.workers>0){jobRequest(module,{kind:'configure',workers:policy.workers});pool=createJobPool({url,workers:policy.workers,engine,executeInline:work=>binary.execute(work)});}
-    } else policy={workers:0,reason:'no_job_abi'};
+    policy=configureJobWorkers(module,jobPolicy,{...device,workerAvailable:typeof globalThis.Worker==='function',heapBytes:module.HEAPU8.buffer.byteLength});
+    if(policy.workers>0)pool=createJobPool({url,workers:policy.workers,engine,executeInline:work=>binary.execute(work)});
     deferred=createDeferredDataHost(module,command.payload,{baseURL:command.contentBaseURL,readSource:readDeferredSource});
     deferred?.refresh();
     loaded=true;latest=withProfileMarks(withImageGroupPlan(withSpriteResourcePlan(latest)));return latest;
@@ -189,12 +187,22 @@ export function prefetchRuntime(url,{forWorker=false,origin=globalThis.origin,fe
  if(runtimePromise)return null;
  if(runtimePrefetch)return runtimePrefetch.url===url?runtimePrefetch.module:null;
  if(typeof fetchImpl!=='function'||typeof compileStreaming!=='function')return null;
- const script=forWorker&&origin==='null'?scriptToHandOver(url,{origin,fetchImpl}):null;
+ const controller=new AbortController();
+ const {signal}=controller;
+ const script=forWorker&&origin==='null'?scriptToHandOver(url,{origin,fetchImpl,signal}):null;
  if(!script)try{const link=doc?.createElement?.('link');if(link&&doc.head){link.rel='preload';link.as='script';link.href=url;doc.head.append(link);}}catch{/* only a hint */}
- let module;try{module=Promise.resolve(compileStreaming.call(globalThis.WebAssembly,fetchImpl(new URL(RUNTIME_WASM,url).href,{credentials:'same-origin'})));}catch(error){module=Promise.reject(error);}
- module.catch(()=>{});
- runtimePrefetch={url,module,script};
+ let module;try{module=Promise.resolve(compileStreaming.call(globalThis.WebAssembly,fetchImpl(new URL(RUNTIME_WASM,url).href,{credentials:'same-origin',signal})));}catch(error){module=Promise.reject(error);}
+ const prefetch=runtimePrefetch={url,module,script,controller,compiled:false};
+ module.then(()=>{prefetch.compiled=true;},()=>{});
  return module;
+}
+// A stalled Worker hand-off must not keep the main runtime waiting on the same speculative download.
+export function cancelRuntimePrefetch(url){
+ const prefetch=runtimePrefetch;
+ if(prefetch?.url!==url)return;
+ if(prefetch.compiled)prefetch.script=null;
+ else runtimePrefetch=null;
+ prefetch.controller.abort();
 }
 /** What prefetchRuntime(url) has for a Worker: the compiled module and the script, each null where there is none. */
 export async function prefetchedRuntime(url){

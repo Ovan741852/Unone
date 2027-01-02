@@ -1,25 +1,33 @@
-import {createRuntimeCore,loadRuntime,prefetchedRuntime} from './runtime-core.mjs';
+import {cancelRuntimePrefetch,createRuntimeCore,loadRuntime,prefetchedRuntime} from './runtime-core.mjs';
 import {InstanceReceiver} from './instance-transfer.mjs';
 import {openWorker,scriptToHandOver} from './open-worker.mjs';
 import {withSum} from './deferred-data-host.mjs';
 const FIRST_ANSWER_MS=10000;
 let early=null;
-async function open(WorkerClass){
+async function open(WorkerClass,signal){
  if(!WorkerClass)throw Error('WORKER_UNAVAILABLE');
  const url=new URL('./runtime-worker.js',import.meta.url);
- return openWorker(url,WorkerClass,globalThis.origin,await scriptToHandOver(url));
+ const script=await scriptToHandOver(url,{signal});
+ if(signal.aborted)throw signal.reason;
+ return openWorker(url,WorkerClass,globalThis.origin,script);
 }
 /** Opens the simulation's Worker ahead, so that its scripts load beside everything else the page waits for. */
 export function warmWorker(WorkerClass=globalThis.Worker){
  if(early)return;
- const ahead=early={worker:open(WorkerClass),error:null};
+ const controller=new AbortController();
+ const ahead=early={worker:open(WorkerClass,controller.signal),controller,error:null};
  ahead.worker.then(worker=>{worker.onerror=event=>{ahead.error=Error('WORKER_FAILED: '+event.message);};},()=>{/* asked for in earnest, it says so */});
 }
-async function takeWorker(WorkerClass){
+async function takeWorker(WorkerClass,signal){
  const taken=early;early=null;
- const worker=await(taken?.worker??open(WorkerClass));
- if(taken?.error){worker.terminate();throw taken.error;}
- return worker;
+ if(!taken)return open(WorkerClass,signal);
+ const cancel=()=>taken.controller.abort(signal.reason);
+ signal.addEventListener('abort',cancel,{once:true});
+ try{
+  const worker=await taken.worker;
+  if(taken.error){worker.terminate();throw taken.error;}
+  return worker;
+ }finally{signal.removeEventListener('abort',cancel);}
 }
 /** Whether a Worker can be opened here at all. */
 export const picksWorker=(WorkerClass=globalThis.Worker)=>typeof WorkerClass==='function';
@@ -37,9 +45,8 @@ async function openBackend({kind,url,timeoutMs=30000,firstAnswerMs=timeoutMs,job
  let closed=false,pending=0,tail=Promise.resolve(),metrics={backend:kind},serial=0,current=null;
  const receiver=new InstanceReceiver();let worker,core,port;
  const reads=new Map();
- function shutdown(error=Error('RUNTIME_CLOSED')){closed=true;port?.close();for(const read of reads.values())read.abort();reads.clear();worker?.terminate();core?.close();receiver.clear();if(current){clearTimeout(current.timer);current.reject(error);current=null;}}
- if(kind==='worker'){
-  worker=await takeWorker(WorkerClass);
+ function shutdown(error=Error('RUNTIME_CLOSED')){if(closed)return;closed=true;port?.close();for(const read of reads.values())read.abort();reads.clear();worker?.terminate();core?.close();receiver.clear();if(current){clearTimeout(current.timer);current.reject(error);current=null;}}
+ function listen(){
   worker.onerror=event=>shutdown(Error('WORKER_FAILED: '+event.message));
   worker.onmessage=({data})=>{
    const arrived=profiler?profiler.now():0;if(!current||data.id!==current.id){shutdown(Error('WORKER_RESPONSE_STALE'));return;}
@@ -58,7 +65,33 @@ async function openBackend({kind,url,timeoutMs=30000,firstAnswerMs=timeoutMs,job
    catch(error){shutdown(error);return;}
    metrics=data.metrics??metrics;current=null;clearTimeout(request.timer);request.resolve(value);
   };
- }else core=createRuntimeCore(await loadRuntime(url),{url,readDeferredSource,jobPolicy,device,spatialBackend,requirePhysicalViewport,observationDigest,packEntityPoses:true,packParticles:'records',observationKeys,...(profiler?{profile:true}:{})});
+ }
+ async function initializeWorker(signal){
+  const candidate=await takeWorker(WorkerClass,signal);
+  if(signal.aborted){candidate.terminate();throw signal.reason;}
+  worker=candidate;
+  listen();
+  const {wasm,script}=await prefetchedRuntime(url);
+  if(signal.aborted)throw signal.reason;
+  await request({kind:'init',url,...(wasm?{wasm}:{}),...(script?{script}:{}),jobPolicy,device,spatialBackend,requirePhysicalViewport,...(observationDigest?{}:{observationDigest:false}),...(observationKeys===null?{}:{observationKeys}),...(profiler?{profile:true}:{})});
+ }
+ // The Worker has one deadline from opening the script through its first reply. In a sandbox the script and its
+ // prefetched runtime can still be downloading before a command can be sent.
+ async function startWorker(){
+  const controller=new AbortController();
+  const {signal}=controller;
+  let timer;
+  const timeout=new Promise((_,reject)=>{
+   timer=setTimeout(()=>{
+    const error=Error('WORKER_STARTUP_TIMEOUT');
+    controller.abort(error);
+    reject(error);
+   },firstAnswerMs);
+  });
+  try{await Promise.race([initializeWorker(signal),timeout]);}
+  catch(error){shutdown(error);if(signal.aborted)cancelRuntimePrefetch(url);throw error;}
+  finally{clearTimeout(timer);}
+ }
  async function dispatch(command,event=null,after=null){if(closed)throw Error('RUNTIME_CLOSED');if(core){const at=performance.now();if(event)profiler.span(event,'queue_wait',event.start_ms,at);let value;try{value=await core.execute(command);}finally{if(event)coreSpans(event,at,profiler.now());}metrics={backend:'main',jobs:core.report(),viewport:core.report().viewport,execute_ms:performance.now()-at,visibility_hooks:core.listens(),...core.memory()};return value;}
   return new Promise((resolve,reject)=>{
    const id=++serial,recycled=receiver.takeRecycled();
@@ -118,6 +151,7 @@ async function openBackend({kind,url,timeoutMs=30000,firstAnswerMs=timeoutMs,job
  // `owner` is the caller's profile identity; it is ignored when profiling is disabled. A Worker's answer waits for the
  // promise `after`, so that until then what the last request brought stays as it is, its memory included.
  function request(command,owner,after=null){if(profiler)return profiledRequest(command,owner,after);if(closed)return Promise.reject(Error('RUNTIME_CLOSED'));if(pending>=32)return Promise.reject(Error('RUNTIME_QUEUE_FULL'));pending++;const result=enqueue(command,null,after);tail=result.catch(()=>{});return result.finally(()=>pending--);}
- if(worker){try{const {wasm,script}=await prefetchedRuntime(url);await request({kind:'init',url,...(wasm?{wasm}:{}),...(script?{script}:{}),jobPolicy,device,spatialBackend,requirePhysicalViewport,...(observationDigest?{}:{observationDigest:false}),...(observationKeys===null?{}:{observationKeys}),...(profiler?{profile:true}:{})});}catch(error){shutdown(error);throw error;}}
+ if(kind==='worker')await startWorker();
+ else core=createRuntimeCore(await loadRuntime(url),{url,readDeferredSource,jobPolicy,device,spatialBackend,requirePhysicalViewport,observationDigest,packEntityPoses:true,packParticles:'records',observationKeys,...(profiler?{profile:true}:{})});
  return {kind,request,close:shutdown,report:()=>({...metrics,pending,closed}),memory:batch=>core?core.module.HEAPU8.buffer:receiver.memory(batch)};
 }

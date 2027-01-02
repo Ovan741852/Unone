@@ -2,9 +2,9 @@
  * The text of a script for the Worker of a page in a sandboxed frame, else null. Such a page has no browser cache: the
  * Worker would download again what the page has, and one script after another.
  */
-export async function scriptToHandOver(url,{origin=globalThis.origin,fetchImpl=globalThis.fetch}={}){
+export async function scriptToHandOver(url,{origin=globalThis.origin,fetchImpl=globalThis.fetch,signal}={}){
  if(origin!=='null'||typeof fetchImpl!=='function')return null;
- try{const answer=await fetchImpl(String(url),{credentials:'same-origin'});return answer.ok?await answer.text():null;}catch{return null;}
+ try{const answer=await fetchImpl(String(url),{credentials:'same-origin',signal});return answer.ok?await answer.text():null;}catch{return null;}
 }
 /**
  * A classic Worker of one of the player's own scripts. A page in a sandboxed frame has an origin of its own that matches

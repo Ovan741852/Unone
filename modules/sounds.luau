@@ -40,17 +40,39 @@ function Sounds.new(audio: any, events: any)
 	}, Sounds)
 end
 local function id(file: string): string return if string.find(file, "://", 1, true) then file else "audio://" .. file end
+-- The engine reports these refusals as runtime errors, including in SDKs that already shipped. Inspect only the reason line.
+local function engineReason(fault: any): string
+	return tostring(fault):match("^runtime error: ([^\r\n]+)") or ""
+end
+
 function Sounds.open(api: any, events: any, rules: {any}?)
-	local audio, live = api.audio, 0
+	local audio, live, hasSfx = api.audio, 0, true
 	local self = Sounds.new({
-		start = function(x, out)
+		start = function(x, out, defaultGroup)
 			if live >= 60 then return nil end -- the engine takes 64 at once, and the game may want a few for itself
-			live += 1
-			return (if x.loop then audio.loop else audio.voice)(id(x.file or x.name),
-				{volume = out.volume, speed = out.speed, pan = out.pan, category = x.group})
+			local useDefault = defaultGroup and x.group == "sfx"
+			local category = x.group
+			if useDefault and not hasSfx then category = nil end
+			local begin = if x.loop then audio.loop else audio.voice
+			local asset = id(x.file or x.name)
+			local options = {volume = out.volume, speed = out.speed, pan = out.pan, category = category}
+			local ok, handle = pcall(begin, asset, options)
+			if not ok and useDefault and hasSfx and engineReason(handle):match("^AUDIO_CATEGORY_UNKNOWN: 'sfx' ") then
+				hasSfx, options.category = false, nil -- the default still groups the module's rules
+				ok, handle = pcall(begin, asset, options)
+			end
+			if not ok then
+				if engineReason(handle):match("^No more than %d+ loops may play at once;") then return nil end
+				error(handle, 0)
+			end
+			if handle then live += 1 end
+			return handle
 		end,
 		set = audio.set, pause = audio.pause, resume = audio.resume,
-		stop = function(handle) live -= 1; audio.stop(handle) end,
+		stop = function(handle)
+			audio.stop(handle)
+			live -= 1
+		end,
 		length = function(file)
 			local long = lengths[id(file)]
 			return if long then long + .05 else nil -- it reaches the speaker a frame or two after it was asked for
@@ -91,12 +113,13 @@ end
 -- Asks for a sound and gives it back. Whether it is heard is decided in update, when all of a tick are known.
 function Sounds:play(name: string, how: any?)
 	local event = self.events[name] or error("no sound is called " .. name, 2)
+	local defaultGroup = event.group == nil and (not how or how.group == nil)
 	local x = {group = "sfx", volume = 1, speed = 1, pan = 0, weight = 1}
 	for k, v in event do x[k] = v end
 	for k, v in how or {} do x[k] = v end
 	x.name, x.asked = name, self.now
 	self.count += 1
-	table.insert(self.asked, {x = x, n = self.count, due = self.now + (x.after or 0)})
+	table.insert(self.asked, {x = x, n = self.count, due = self.now + (x.after or 0), defaultGroup = defaultGroup})
 	return x
 end
 local function waiting(self: any, x: any): number?
@@ -215,13 +238,13 @@ local function advance(self: any, dt: number)
 		if (v.fall and v.fall.is <= 0) or (not x.loop and v.played >= x.length - 1e-6) then finish(self, x) end
 	end
 end
-local function start(self: any, x: any): string?
+local function start(self: any, x: any, defaultGroup: boolean): string?
 	local file = x.file or x.name
 	if not x.loop then x.length = x.length or self.audio.length(file) end
 	if not x.loop and not x.length then return `no length is known of {file}` end
 	local out = mix(self, x)
 	if x.rise then out.volume = 0 end
-	local handle = self.audio.start(x, out)
+	local handle = self.audio.start(x, out, defaultGroup)
 	if not handle then return "the engine has no room" end
 	if out.paused then self.audio.pause(handle) end
 	self.voices[x] = {handle = handle, out = out, played = 0, rise = if x.rise then 0 else 1}
@@ -256,7 +279,7 @@ local function decide(self: any)
 		self.leaving = nil
 		if not why then
 			clear(self, leaving, true)
-			why = start(self, one.x)
+			why = start(self, one.x, one.defaultGroup)
 		end
 		if not why then clear(self, leaving, false) end
 		answer(self, one, why)

@@ -1,6 +1,50 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRuntimeCore} from './runtime-core.mjs';
+
+test('job configuration preserves older and smaller runtimes and reports unexpected errors',async t=>{
+ const previousWorker=globalThis.Worker;
+ globalThis.Worker=class {};
+ t.after(()=>{if(previousWorker===undefined)delete globalThis.Worker;else globalThis.Worker=previousWorker;});
+ const device={cores:8,memoryGB:8};
+ for(const [failure,reason] of [['JOBS_SYSTEM_DISABLED','jobs_disabled'],['JOBS_SYSTEM_NOT_COMPILED','jobs_not_compiled'],
+  [null,'bounded_device_budget'],['JOB_CONFIGURATION_REJECTED','rejected']]){
+  let length=0;
+  const calls=[];
+  const module={HEAPU8:new Uint8Array(8192),_unone_web_alloc:()=>0,_unone_web_observation_ptr:()=>4096,_unone_web_observation_len:()=>length};
+  const publish=value=>{
+   const bytes=new TextEncoder().encode(JSON.stringify(value));module.HEAPU8.set(bytes,4096);length=bytes.length;return 0;
+  };
+  const snapshot={world:{frame:0,instances3d:{}}};
+  module._unone_web_load_project=()=>publish(snapshot);
+  module._unone_web_set_instance_transport=()=>publish(snapshot);
+  module._unone_web_set_input_frame=()=>0;
+  module._unone_web_tick=()=>publish({world:{...snapshot.world,frame:1}});
+  module._unone_web_jobs_request=(offset,count)=>{
+   calls.push(JSON.parse(new TextDecoder().decode(module.HEAPU8.subarray(offset,offset+count))));
+   if(!failure)return publish({ok:true});
+   publish({ok:false,error:failure,message:'JOBS_SYSTEM_DISABLED is one possible error'});
+   return -1;
+  };
+  const core=createRuntimeCore(module,{device});
+  t.after(()=>core.close());
+  const loaded=core.execute({kind:'load',payload:{config:{systems:{jobs:false}}}});
+  if(reason==='rejected'){
+   await assert.rejects(loaded,{code:failure});
+   await assert.rejects(core.execute({kind:'tick',input:{}}),/RUNTIME_NOT_LOADED/);
+  }else{
+   assert.deepEqual(await loaded,snapshot);
+   assert.equal(core.report().policy.reason,reason);
+   assert.equal(core.report().policy.workers,failure?0:2);
+   if(failure){
+    assert.equal(core.report().pool,null);
+    assert.equal((await core.execute({kind:'tick',input:{}})).world.frame,1);
+   }else assert.equal(core.report().pool.worker_limit,2);
+  }
+  assert.deepEqual(calls,[{kind:'configure',workers:2}]);
+ }
+});
+
 test('host-time inspection is detached and cannot replace the latest world or tick it',async()=>{
  let len=0,ticks=0;const m={HEAPU8:new Uint8Array(8192),_unone_web_alloc:()=>0,_unone_web_observation_ptr:()=>4096,_unone_web_observation_len:()=>len};
  const publish=v=>{const b=new TextEncoder().encode(JSON.stringify(v));m.HEAPU8.set(b,4096);len=b.length;return 0;};

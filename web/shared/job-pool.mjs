@@ -17,7 +17,22 @@ export function jobRequest(module,value) {
   const bytes=new TextEncoder().encode(JSON.stringify(value)),p=module._unone_web_alloc(bytes.length);
   module.HEAPU8.set(bytes,p);const status=module._unone_web_jobs_request(p,bytes.length);
   const result=JSON.parse(new TextDecoder().decode(module.HEAPU8.subarray(module._unone_web_observation_ptr(),module._unone_web_observation_ptr()+module._unone_web_observation_len())));
-  if(status!==0)throw Error(JSON.stringify(result));return result;
+  if(status!==0)throw Object.assign(Error(JSON.stringify(result)),{code:result?.error});
+  return result;
+}
+
+export function configureJobWorkers(module,options,device){
+  if(typeof module._unone_web_jobs_request!=='function')return {workers:0,reason:'no_job_abi'};
+  const policy=chooseJobWorkers(options,device);
+  if(policy.workers===0)return policy;
+  try{jobRequest(module,{kind:'configure',workers:policy.workers});}
+  catch(error){
+    // Older cores export the ABI even when the project's jobs switch is off. Some builds omit jobs entirely.
+    if(error.code==='JOBS_SYSTEM_DISABLED')return {...policy,workers:0,reason:'jobs_disabled'};
+    if(error.code==='JOBS_SYSTEM_NOT_COMPILED')return {...policy,workers:0,reason:'jobs_not_compiled'};
+    throw error;
+  }
+  return policy;
 }
 
 // A bounded, lazy pool; a slot owns one independent WASM/Luau executor. No Worker opens before the first job. Until one

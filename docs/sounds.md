@@ -8,6 +8,8 @@ writes its own the same way. Both are [shared modules](shared-modules.md):
 game --project . project modules sounds
 ```
 
+In `project.unone.json`, declare the example's named groups with `"audio": {"categories": {"calls": {}, "songs": {}}}`.
+
 ```luau
 local Sounds, Rules = require("./unone/sounds"), require("./unone/sound-rules")
 
@@ -32,7 +34,7 @@ when the game starts. Run `project modules` after adding a sound.
 |---|---|
 | `file` | the asset, `step-1` for `audio://step-1`, or a whole id. Without it: the sound's own name |
 | `files` | several takes, one after the other with `Rules.turns` |
-| `group` | `"sfx"`; also the engine's category, so `api.audio.setCategoryVolume(group, v)` is the player's volume setting |
+| `group` | Defaults to `"sfx"` for the module's rules. Defaulted sounds also use the engine's `sfx` category when declared. An explicitly named group must be declared in the project's `audio.categories`. Use `api.audio.setCategoryVolume(group, v)` to control that category's volume. |
 | `volume`, `speed`, `pan` | 1, 1, 0 |
 | `loop` | goes on until it is stopped |
 | `weight` | 1; the heavier is decided first and stays when there is a limit |
@@ -102,6 +104,6 @@ s:add({
 
 ## Beside it
 
-- The engine takes 64 live sounds at once; this module uses at most 60 and says so in `why`. `most(nil, 40)` lets the heavier ones in.
+- The engine takes 64 live sounds at once, including voices and loops the game started directly. This module uses at most 60 and reports either limit in `why`. `most(nil, 40)` lets the heavier ones in.
 - A category that the project declares `exclusive` ends one song when another starts, so `song` cannot let them overlap in it.
 - `api.audio.play`, `loop` and `voice` still work beside it, for a sound that needs no rule.
