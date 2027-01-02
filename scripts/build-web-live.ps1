@@ -133,6 +133,8 @@ if ($Player) {
     # stack move, so an overflow there stops at once and says so.
     $env:RUSTFLAGS += ' -C link-arg=-sSTACK_SIZE=1048576'
     if ($Development) { $env:RUSTFLAGS += ' -C link-arg=-sSTACK_OVERFLOW_CHECK=2' }
+    . (Join-Path $PSScriptRoot 'source-paths.ps1')
+    $env:RUSTFLAGS += -join (Get-SourcePathFlags $repoRoot)
     cargo build --manifest-path (Join-Path $repoRoot 'crates/unone-player/Cargo.toml') --target-dir (Join-Path $repoRoot 'target/player') --release --target wasm32-unknown-emscripten @featureArgs
     if ($LASTEXITCODE -ne 0) { throw 'Player release build failed; no debug fallback is allowed.' }
     $releaseRoot = Join-Path $repoRoot 'target/player/wasm32-unknown-emscripten/release'

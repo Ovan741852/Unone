@@ -52,6 +52,8 @@ $repo=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $output=[IO.Path]::GetFullPath($OutputRoot)
 if(Test-Path -LiteralPath $output){throw 'Choose a new runtime directory'}
 $env:CARGO_INCREMENTAL='0'
+. (Join-Path $PSScriptRoot 'source-paths.ps1')
+$env:RUSTFLAGS=("$env:RUSTFLAGS"+(-join (Get-SourcePathFlags $repo))).Trim()
 $buildFeatures=@();if($LuauCodegen){$buildFeatures=@('--features','native-codegen')}
 $manifest=Join-Path $repo 'crates/unone-native-player/Cargo.toml'
 $windows=Join-Path $repo 'target/native-player/release/unone-native-player.exe'
