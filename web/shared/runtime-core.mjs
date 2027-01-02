@@ -191,11 +191,21 @@ export function prefetchRuntime(url,{forWorker=false,origin=globalThis.origin,fe
  const {signal}=controller;
  const script=forWorker&&origin==='null'?scriptToHandOver(url,{origin,fetchImpl,signal}):null;
  if(!script)try{const link=doc?.createElement?.('link');if(link&&doc.head){link.rel='preload';link.as='script';link.href=url;doc.head.append(link);}}catch{/* only a hint */}
- let module;try{module=Promise.resolve(compileStreaming.call(globalThis.WebAssembly,fetchImpl(new URL(RUNTIME_WASM,url).href,{credentials:'same-origin',signal})));}catch(error){module=Promise.reject(error);}
- const prefetch=runtimePrefetch={url,module,script,controller,compiled:false};
+ const prefetch=runtimePrefetch={url,script,controller,compiled:false,heard:null};
+ let module;try{module=Promise.resolve(compileStreaming.call(globalThis.WebAssembly,followed(fetchImpl(new URL(RUNTIME_WASM,url).href,{credentials:'same-origin',signal}),()=>prefetch.heard?.())));}catch(error){module=Promise.reject(error);}
+ prefetch.module=module;
  module.then(()=>{prefetch.compiled=true;},()=>{});
  return module;
 }
+// The compiler gets the response itself, so that the browser keeps the compiled engine as before. A copy is read along:
+// `heard` is called for every piece that comes.
+async function followed(fetched,heard){
+ const response=await fetched,pieces=response?.clone?.().body?.getReader();
+ if(pieces)(async()=>{try{while(!(await pieces.read()).done)heard();}catch{/* the compiler says what went wrong */}})();
+ return response;
+}
+/** `heard` is called for every piece of the engine that still comes; null ends that. */
+export function followRuntimePrefetch(url,heard){if(runtimePrefetch?.url===url)runtimePrefetch.heard=heard;}
 // A stalled Worker hand-off must not keep the main runtime waiting on the same speculative download.
 export function cancelRuntimePrefetch(url){
  const prefetch=runtimePrefetch;

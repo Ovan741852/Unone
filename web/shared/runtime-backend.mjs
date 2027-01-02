@@ -1,4 +1,4 @@
-import {cancelRuntimePrefetch,createRuntimeCore,loadRuntime,prefetchedRuntime} from './runtime-core.mjs';
+import {cancelRuntimePrefetch,createRuntimeCore,followRuntimePrefetch,loadRuntime,prefetchedRuntime} from './runtime-core.mjs';
 import {InstanceReceiver} from './instance-transfer.mjs';
 import {openWorker,scriptToHandOver} from './open-worker.mjs';
 import {withSum} from './deferred-data-host.mjs';
@@ -76,21 +76,25 @@ async function openBackend({kind,url,timeoutMs=30000,firstAnswerMs=timeoutMs,job
   await request({kind:'init',url,...(wasm?{wasm}:{}),...(script?{script}:{}),jobPolicy,device,spatialBackend,requirePhysicalViewport,...(observationDigest?{}:{observationDigest:false}),...(observationKeys===null?{}:{observationKeys}),...(profiler?{profile:true}:{})});
  }
  // The Worker has one deadline from opening the script through its first reply. In a sandbox the script and its
- // prefetched runtime can still be downloading before a command can be sent.
+ // prefetched runtime can still be downloading before a command can be sent. It counts from the last piece of the
+ // engine that came: a slow line that still brings it is not given up, which would download it all again.
  async function startWorker(){
   const controller=new AbortController();
   const {signal}=controller;
   let timer;
   const timeout=new Promise((_,reject)=>{
-   timer=setTimeout(()=>{
+   const late=()=>{
     const error=Error('WORKER_STARTUP_TIMEOUT');
     controller.abort(error);
     reject(error);
-   },firstAnswerMs);
+   };
+   const wait=()=>{clearTimeout(timer);timer=setTimeout(late,firstAnswerMs);};
+   wait();
+   followRuntimePrefetch(url,wait);
   });
   try{await Promise.race([initializeWorker(signal),timeout]);}
   catch(error){shutdown(error);if(signal.aborted)cancelRuntimePrefetch(url);throw error;}
-  finally{clearTimeout(timer);}
+  finally{followRuntimePrefetch(url,null);clearTimeout(timer);}
  }
  async function dispatch(command,event=null,after=null){if(closed)throw Error('RUNTIME_CLOSED');if(core){const at=performance.now();if(event)profiler.span(event,'queue_wait',event.start_ms,at);let value;try{value=await core.execute(command);}finally{if(event)coreSpans(event,at,profiler.now());}metrics={backend:'main',jobs:core.report(),viewport:core.report().viewport,execute_ms:performance.now()-at,visibility_hooks:core.listens(),...core.memory()};return value;}
   return new Promise((resolve,reject)=>{
